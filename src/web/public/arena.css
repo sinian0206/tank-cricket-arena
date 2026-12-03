@@ -1,0 +1,1627 @@
+/* Broadcast Arena (/arena): calm precision tactical layout, crisp stage rail, and 360px 3-tab dock. */
+
+.arena-header {
+  position: relative;
+  z-index: 10;
+  gap: 0.45rem 0.85rem;
+  padding: 0.45rem 0.85rem;
+  background-color: var(--bg-surface);
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.arena-brand-group {
+  gap: 0.5rem;
+}
+
+.lan-url-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.38rem;
+  padding: 0.22rem 0.5rem;
+  border-radius: 7px;
+  border: 1px solid var(--border-subtle);
+  background-color: var(--bg-surface-2);
+  color: var(--text-primary);
+  cursor: pointer;
+  font-size: 0.79rem;
+  transition:
+    scale 100ms ease-out,
+    border-color 140ms ease,
+    background-color 140ms ease;
+}
+
+.lan-url-chip:hover {
+  border-color: var(--border-strong);
+  background-color: var(--bg-elevated);
+}
+
+.lan-url-chip:active {
+  scale: 0.985;
+}
+
+.lan-url-label {
+  color: var(--text-muted);
+  font-size: 0.72rem;
+  font-weight: 700;
+}
+
+.lan-url-code {
+  font-size: 0.78rem;
+  font-weight: 650;
+  padding: 0.06rem 0.36rem;
+}
+
+/* Calm Architectural Scoreboard Telemetry Bar */
+.broadcast-scoreboard-capsule {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.42rem;
+  padding: 0.22rem 0.6rem;
+  border-radius: 9px;
+  background-color: var(--bg-surface-2);
+  border: 1px solid var(--border-subtle);
+  transition: border-color 160ms ease;
+}
+
+.broadcast-scoreboard-capsule[data-phase="BETTING"],
+.broadcast-scoreboard-capsule:has(#countdown-timer[data-phase="BETTING"]) {
+  border-color: color-mix(in oklab, var(--gold-color, var(--warning-color)) 60%, var(--border-subtle));
+}
+
+.broadcast-scoreboard-capsule[data-sudden-death="true"],
+.broadcast-scoreboard-capsule:has(#countdown-timer[data-sudden-death="true"]) {
+  border-color: color-mix(in oklab, var(--danger-color) 74%, var(--border-subtle));
+}
+
+/* Telemetry Status Indicator Dot */
+.live-pulse-dot {
+  --dot-color: var(--success-color);
+  position: relative;
+  display: inline-block;
+  flex: 0 0 auto;
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 999px;
+  background-color: var(--dot-color);
+  transition: background-color 160ms ease;
+}
+
+.live-pulse-dot::after {
+  content: "";
+  position: absolute;
+  inset: -3px;
+  border-radius: 999px;
+  border: 1.5px solid var(--dot-color);
+  opacity: 0;
+  pointer-events: none;
+}
+
+.broadcast-scoreboard-capsule[data-phase="BETTING"] .live-pulse-dot,
+.broadcast-scoreboard-capsule:has(#countdown-timer[data-phase="BETTING"]) .live-pulse-dot {
+  --dot-color: var(--warning-color);
+}
+
+.broadcast-scoreboard-capsule[data-sudden-death="true"] .live-pulse-dot,
+.broadcast-scoreboard-capsule:has(#countdown-timer[data-sudden-death="true"]) .live-pulse-dot {
+  --dot-color: var(--danger-color);
+}
+
+.phase-badge {
+  font-size: 0.76rem;
+  padding: 0.16rem 0.54rem;
+}
+
+.countdown-timer {
+  min-width: 5.5ch;
+  padding: 0.14rem 0.56rem;
+  border-radius: 6px;
+  border: 1px solid var(--border-subtle);
+  background-color: var(--bg-surface);
+  color: var(--text-primary);
+  font-size: 0.98rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+  letter-spacing: 0.05em;
+}
+
+.countdown-timer[data-phase="BETTING"] {
+  border-color: color-mix(in oklab, var(--gold-color, var(--warning-color)) 76%, var(--border-strong));
+  background-color: color-mix(in oklab, var(--gold-color, var(--warning-color)) 14%, var(--bg-surface));
+  color: var(--gold-color, var(--warning-color));
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  @keyframes live-dot-pulse {
+    0% {
+      transform: scale(0.85);
+      opacity: 0.85;
+    }
+    70%,
+    100% {
+      transform: scale(2.15);
+      opacity: 0;
+    }
+  }
+
+  @keyframes sudden-death-flicker {
+    0%,
+    100% {
+      opacity: 1;
+      transform: scale(1);
+    }
+    50% {
+      opacity: 0.76;
+      transform: scale(0.985);
+    }
+  }
+
+  .live-pulse-dot::after {
+    animation: live-dot-pulse 1.9s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+  }
+
+  .broadcast-scoreboard-capsule[data-sudden-death="true"] .live-pulse-dot::after,
+  .broadcast-scoreboard-capsule:has(#countdown-timer[data-sudden-death="true"]) .live-pulse-dot::after {
+    animation-duration: 0.9s;
+  }
+
+  .countdown-timer[data-sudden-death="true"] {
+    border-color: var(--danger-color);
+    background-color: color-mix(in oklab, var(--danger-color) 18%, var(--bg-surface));
+    color: var(--danger-color);
+    animation: sudden-death-flicker 0.85s ease-in-out infinite;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .countdown-timer[data-sudden-death="true"] {
+    border-color: var(--danger-color);
+    background-color: color-mix(in oklab, var(--danger-color) 18%, var(--bg-surface));
+    color: var(--danger-color);
+  }
+}
+
+.arena-command-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.45rem 0.65rem;
+}
+
+.host-controls-bar {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.arena-controls-group {
+  gap: 0.35rem 0.45rem;
+}
+
+.toggle-pill {
+  padding: 0.28rem 0.56rem;
+  border-radius: 8px;
+  border: 1px solid var(--border-subtle);
+  background-color: color-mix(in oklab, var(--bg-elevated) 84%, var(--bg-surface));
+  font-size: 0.8rem;
+  user-select: none;
+  box-shadow: inset 0 1px 0 var(--border-highlight, rgba(255, 255, 255, 0.06));
+  transition: border-color 140ms ease, background-color 140ms ease;
+}
+
+.toggle-pill:hover {
+  border-color: var(--border-strong);
+}
+
+.toggle-pill:has(input:checked) {
+  border-color: color-mix(in oklab, var(--accent-color) 64%, var(--border-strong));
+  background-color: color-mix(in oklab, var(--accent-color) 14%, var(--bg-elevated));
+}
+
+/* Main Cockpit Shell */
+.arena-cockpit {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  gap: 0.55rem;
+  padding: 0.42rem 0.55rem;
+  overflow: hidden;
+}
+
+.arena-viewport-col {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-inline-size: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
+.arena-stage-frame {
+  flex: 1 1 auto;
+  min-height: 0;
+  position: relative;
+  overflow: clip;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-lg);
+  background-color: #090d16;
+  transition: border-color 180ms ease;
+}
+
+/* Bottom Stage Quick Control Rail */
+.stage-control-rail {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.4rem 0.65rem;
+  padding: 0.36rem 0.56rem;
+  border-radius: var(--radius-md);
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+}
+
+.stage-rail-group {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.36rem;
+}
+
+.rail-select-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.32rem;
+  padding: 0.14rem 0.22rem 0.14rem 0.48rem;
+  border-radius: 7px;
+  border: 1px solid var(--border-subtle);
+  background-color: var(--bg-surface-2);
+}
+
+.rail-label {
+  font-size: 0.74rem;
+  font-weight: 700;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.rail-select {
+  border: 0;
+  background-color: transparent;
+  padding: 0.18rem 0.32rem;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--text-primary);
+  box-shadow: none;
+  cursor: pointer;
+}
+
+.rail-select:focus:not(:disabled) {
+  background-color: var(--bg-surface);
+  box-shadow: none;
+}
+
+.arena-stage-frame .arena-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+#arena-stage-frame:fullscreen {
+  border-radius: 0;
+  border: 0;
+  inline-size: 100%;
+  block-size: 100dvh;
+  background-color: #060911;
+  box-shadow: none;
+}
+
+#arena-stage-frame:fullscreen .arena-canvas {
+  width: 100%;
+  height: 100%;
+  aspect-ratio: auto;
+}
+
+#arena-stage-frame[data-name-only="true"] #combatant-hud-strip,
+#arena-stage-frame[data-name-only="true"] #match-banner,
+#arena-stage-frame[data-name-only="true"] #mutator-banner,
+#arena-stage-frame[data-name-only="true"] .hud-status-pills,
+#arena-stage-frame[data-name-only="true"] #kill-feed-toasts {
+  display: none !important;
+}
+
+.arena-stage-frame[data-bullet-time="true"] {
+  border-color: var(--gold-color, var(--warning-color));
+  box-shadow:
+    var(--shadow-elevated, var(--shadow-card)),
+    0 0 28px color-mix(in oklab, var(--gold-color, var(--warning-color)) 32%, transparent);
+}
+
+.arena-stage-frame[data-sudden-death="true"] {
+  border-color: var(--danger-color);
+  box-shadow:
+    var(--shadow-elevated, var(--shadow-card)),
+    0 0 28px color-mix(in oklab, var(--danger-color) 32%, transparent);
+}
+
+.arena-stage-frame[data-bullet-time="true"]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(
+    circle at center,
+    transparent 44%,
+    color-mix(in oklab, var(--gold-color, #f59e0b) 16%, rgba(2, 6, 23, 0.52)) 100%
+  );
+}
+
+/* Floating Viewport HUD Overlays (compositor-friendly transform/opacity, zero reflow) */
+.hud-layer {
+  position: absolute;
+  z-index: 4;
+  pointer-events: none;
+}
+
+.hud-top-left {
+  top: 0.65rem;
+  left: 0.65rem;
+  max-width: min(460px, 46%);
+}
+
+.combatant-hud-strip {
+  contain: layout style;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.36rem;
+}
+
+.hud-tank-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.34rem;
+  padding: 0.22rem 0.52rem;
+  border-radius: 999px;
+  background: var(--bg-hud);
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.1),
+    0 4px 12px rgba(2, 6, 23, 0.35);
+  color: #f8fafc;
+  font-size: 0.76rem;
+  font-weight: 700;
+  backdrop-filter: blur(8px);
+  transition: opacity 140ms ease;
+}
+
+.hud-tank-chip[data-alive="false"] {
+  opacity: 0.48;
+}
+
+.hud-tank-chip .tank-badge {
+  padding: 0.12rem 0.46rem;
+  font-size: 0.74rem;
+}
+
+.hud-chip-meta {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 0.72rem;
+  color: #cbd5e1;
+}
+
+.hud-top-center {
+  top: 0.65rem;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.38rem;
+  max-width: min(460px, 46%);
+  z-index: 5;
+}
+
+.hud-banner-pill {
+  padding: 0.3rem 0.85rem;
+  border-radius: 999px;
+  background: var(--bg-hud);
+  border: 1px solid rgba(148, 163, 184, 0.32);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.12),
+    0 6px 18px rgba(2, 6, 23, 0.42);
+  color: #f8fafc;
+  font-size: 0.82rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+  backdrop-filter: blur(8px);
+}
+
+.mutator-banner-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.24rem 0.82rem;
+  border-radius: 999px;
+  background: linear-gradient(
+    to right var(--in-oklab, ),
+    rgba(20, 26, 46, 0.92),
+    rgba(12, 22, 42, 0.92)
+  );
+  border: 1px solid color-mix(in oklab, var(--gold-color, #f59e0b) 62%, #38bdf8);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.16),
+    0 0 18px color-mix(in oklab, var(--gold-color, #f59e0b) 24%, rgba(56, 189, 248, 0.18)),
+    0 4px 14px rgba(2, 6, 23, 0.45);
+  color: #fef3c7;
+  font-size: 0.76rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+  backdrop-filter: blur(10px);
+}
+
+.bullet-time-banner {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.3rem 0.9rem;
+  border-radius: 999px;
+  background: rgba(12, 19, 34, 0.92);
+  border: 1.5px solid var(--gold-color, #f59e0b);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.14),
+    0 0 22px color-mix(in oklab, var(--gold-color, #f59e0b) 35%, transparent);
+  color: #fef3c7;
+  pointer-events: none;
+}
+
+.bullet-time-tag {
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  color: var(--gold-color, #fbbf24);
+  font-size: 0.82rem;
+}
+
+.bullet-time-sub {
+  font-size: 0.78rem;
+  font-weight: 700;
+}
+
+.hud-top-right {
+  top: 0.65rem;
+  right: 0.65rem;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 0.42rem;
+  max-width: min(360px, 40%);
+  z-index: 5;
+}
+
+.hud-status-pills {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0.38rem;
+  pointer-events: auto;
+}
+
+.hud-restore-dock-btn {
+  pointer-events: auto;
+  background: var(--bg-hud);
+  border-color: rgba(148, 163, 184, 0.36);
+  color: #f8fafc;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  backdrop-filter: blur(8px);
+}
+
+.kill-feed-toasts {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 0.32rem;
+  width: 100%;
+  pointer-events: none;
+}
+
+.kill-toast {
+  padding: 0.34rem 0.68rem;
+  border-radius: 8px;
+  background: var(--bg-hud);
+  border: 1px solid rgba(148, 163, 184, 0.34);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.08),
+    0 6px 16px rgba(2, 6, 23, 0.4);
+  color: #f8fafc;
+  font-size: 0.8rem;
+  font-weight: 600;
+  backdrop-filter: blur(8px);
+}
+
+.kill-toast[data-kind="self_kill"] {
+  border-color: #f43f5e;
+  color: #fecdd3;
+}
+
+.kill-toast[data-kind="ricochet"] {
+  border-color: #38bdf8;
+  color: #bae6fd;
+}
+
+.kill-toast[data-kind="mine"] {
+  border-color: #f59e0b;
+  color: #fef3c7;
+}
+
+.sudden-death-banner {
+  position: absolute;
+  bottom: 0.78rem;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 5;
+  padding: 0.3rem 0.92rem;
+  border-radius: 999px;
+  background: rgba(127, 29, 29, 0.92);
+  border: 1px solid #fb7185;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.15),
+    0 0 22px rgba(244, 63, 94, 0.35);
+  color: #ffe4e6;
+  font-size: 0.82rem;
+  font-weight: 700;
+  pointer-events: none;
+}
+
+.arena-action-feedback {
+  position: absolute;
+  left: 0.75rem;
+  bottom: 0.75rem;
+  z-index: 6;
+  max-width: min(440px, calc(100% - 1.5rem));
+  pointer-events: auto;
+  box-shadow: var(--shadow-elevated, var(--shadow-card));
+}
+
+/* Bottom floating replay player bar */
+.replay-player-bar {
+  position: absolute;
+  inset-inline: 0.75rem;
+  bottom: 0.75rem;
+  z-index: 6;
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  padding: 0.62rem 0.85rem;
+  border-radius: var(--radius-md);
+  background: color-mix(in oklab, var(--bg-surface) 92%, transparent);
+  border: 1px solid color-mix(in oklab, var(--gold-color, var(--warning-color)) 58%, var(--border-subtle));
+  box-shadow:
+    inset 0 1px 0 var(--border-highlight, rgba(255, 255, 255, 0.12)),
+    var(--shadow-elevated, var(--shadow-card));
+  backdrop-filter: blur(12px);
+}
+
+.replay-controls-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.replay-scrubber {
+  flex: 1 1 200px;
+  min-width: 140px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  accent-color: var(--accent-color);
+  cursor: pointer;
+}
+
+.hud-time-text {
+  font-size: 0.84rem;
+  color: var(--text-muted);
+}
+
+.replay-speed-fieldset {
+  padding: 0.22rem 0.55rem;
+}
+
+/* Championship Gold-Rimmed Floating Post-Bout Podium Card (zero page jump/scroll) */
+.aftermath-card {
+  contain: layout style;
+  position: absolute;
+  left: 50%;
+  bottom: 0.9rem;
+  transform: translateX(-50%);
+  width: min(690px, calc(100% - 1.5rem));
+  max-height: calc(100% - 4.2rem);
+  overflow-y: auto;
+  z-index: 7;
+  background: linear-gradient(
+    to bottom var(--in-oklab, ),
+    color-mix(in oklab, var(--gold-color, var(--warning-color)) 8%, var(--bg-surface)),
+    color-mix(in oklab, var(--bg-surface) 96%, transparent)
+  );
+  border: 1.5px solid color-mix(in oklab, var(--gold-color, var(--warning-color)) 72%, var(--border-strong));
+  box-shadow:
+    var(--shadow-elevated, 0 20px 52px rgba(0, 0, 0, 0.52)),
+    0 0 32px color-mix(in oklab, var(--gold-color, var(--warning-color)) 20%, transparent),
+    inset 0 1px 0 color-mix(in oklab, var(--gold-color, var(--warning-color)) 45%, white);
+  backdrop-filter: blur(14px);
+}
+
+.awards-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.58rem;
+}
+
+@media (max-width: 680px) {
+  .awards-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.award-tile {
+  display: flex;
+  flex-direction: column;
+  gap: 0.28rem;
+  padding: 0.6rem 0.74rem;
+  border-radius: var(--radius-md);
+  background: linear-gradient(
+    to bottom var(--in-oklab, ),
+    color-mix(in oklab, var(--gold-color, var(--warning-color)) 7%, var(--bg-elevated)),
+    var(--bg-elevated)
+  );
+  border: 1px solid color-mix(in oklab, var(--gold-color, var(--warning-color)) 32%, var(--border-subtle));
+  box-shadow: inset 0 1px 0 var(--border-highlight, rgba(255, 255, 255, 0.1));
+}
+
+.award-tile-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.45rem;
+}
+
+.award-title-text {
+  font-weight: 800;
+  font-size: 0.9rem;
+}
+
+.award-detail-text {
+  font-size: 0.8rem;
+  color: var(--text-muted);
+}
+
+.payouts-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+/* Right 368px 3-Tab Tactical Command Dock */
+.arena-dock {
+  flex: 0 0 368px;
+  width: 368px;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+}
+
+body.dock-collapsed .arena-dock {
+  display: none;
+}
+
+/* Zero padding/border/margin/background on [role="tabpanel"] itself */
+.dock-tabpanel {
+  padding: 0;
+  border: 0;
+  margin: 0;
+  background: transparent;
+}
+
+.dock-tabpanel:not([hidden]) {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+}
+
+.dock-card {
+  box-shadow: none;
+  border-radius: var(--radius-md);
+  border-color: color-mix(in oklab, var(--border-subtle) 84%, transparent);
+  background-color: color-mix(in oklab, var(--bg-surface) 92%, var(--bg-elevated));
+  padding: 0.78rem 0.85rem;
+  gap: 0.65rem;
+}
+
+/* Kill feed history list */
+.kill-feed-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.38rem;
+}
+
+.kill-feed-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  padding: 0.42rem 0.6rem;
+  border-radius: 8px;
+  background-color: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+  box-shadow: inset 0 1px 0 var(--border-highlight, rgba(255, 255, 255, 0.05));
+  font-size: 0.82rem;
+}
+
+/* Tournament Visualizations */
+.bracket-tree {
+  display: flex;
+  gap: 0.6rem;
+  overflow-x: auto;
+  padding-bottom: 0.25rem;
+}
+
+.bracket-round {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  min-width: 158px;
+  flex: 1 0 158px;
+}
+
+.bracket-round-title {
+  margin: 0;
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--text-muted);
+}
+
+.bracket-match {
+  display: flex;
+  flex-direction: column;
+  gap: 0.22rem;
+  padding: 0.42rem 0.52rem;
+  border-radius: 8px;
+  background-color: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+  font-size: 0.8rem;
+}
+
+.bracket-match.is-active {
+  border-color: var(--accent-color);
+  box-shadow: 0 0 0 2px color-mix(in oklab, var(--accent-color) 24%, transparent);
+}
+
+.bracket-slot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.3rem;
+  padding: 0.16rem 0.28rem;
+  border-radius: 6px;
+}
+
+.bracket-slot.is-winner {
+  background-color: color-mix(in oklab, var(--success-color) 18%, transparent);
+  font-weight: 700;
+}
+
+.bracket-match-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem;
+  padding-top: 0.2rem;
+  margin-top: 0.12rem;
+  border-top: 1px dashed color-mix(in oklab, var(--border-subtle) 75%, transparent);
+}
+
+.bracket-match-meta .badge {
+  font-size: 0.68rem;
+  padding: 0.08rem 0.38rem;
+}
+
+.king-hill-body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+}
+
+.king-crown-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  padding: 0.58rem 0.72rem;
+  border-radius: var(--radius-md);
+  border: 1px solid color-mix(in oklab, var(--gold-color, var(--warning-color)) 58%, var(--border-subtle));
+  background: linear-gradient(
+    to bottom var(--in-oklab, ),
+    color-mix(in oklab, var(--gold-color, var(--warning-color)) 15%, var(--bg-elevated)),
+    color-mix(in oklab, var(--gold-color, var(--warning-color)) 6%, var(--bg-elevated))
+  );
+  box-shadow: inset 0 1px 0 var(--border-highlight, rgba(255, 255, 255, 0.12));
+}
+
+.king-badges-stack {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 0.28rem;
+}
+
+.challenger-queue {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+
+.king-history-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.28rem;
+}
+
+.king-history-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.32rem;
+  padding: 0.3rem 0.48rem;
+  border-radius: 7px;
+  background-color: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+  font-size: 0.76rem;
+}
+
+/* Round Robin League Card */
+.robin-body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.robin-match-pill {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  padding: 0.4rem 0.58rem;
+  border-radius: 9px;
+  border: 1px solid color-mix(in oklab, var(--accent-color) 48%, var(--border-subtle));
+  background: color-mix(in oklab, var(--accent-color) 10%, var(--bg-elevated));
+  font-size: 0.78rem;
+}
+
+.robin-match-versus {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.32rem;
+}
+
+.robin-table {
+  display: flex;
+  flex-direction: column;
+  gap: 0.28rem;
+}
+
+.robin-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto auto;
+  align-items: center;
+  gap: 0.42rem;
+  padding: 0.34rem 0.5rem;
+  border-radius: 8px;
+  background-color: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+  font-size: 0.78rem;
+}
+
+.robin-row.is-header {
+  background-color: transparent;
+  border-color: transparent;
+  padding: 0.1rem 0.5rem;
+  color: var(--text-muted);
+  font-size: 0.72rem;
+  font-weight: 700;
+}
+
+.robin-row-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.32rem;
+  min-width: 0;
+}
+
+.robin-row-name .tank-badge {
+  padding: 0.12rem 0.44rem;
+  font-size: 0.74rem;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.robin-cell-pts {
+  font-weight: 800;
+  color: var(--accent-color);
+}
+
+/* Elimination Royale Card */
+.royale-section {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+}
+
+.royale-group {
+  display: flex;
+  flex-direction: column;
+  gap: 0.32rem;
+}
+
+.royale-group-title {
+  font-size: 0.76rem;
+  font-weight: 700;
+  color: var(--text-muted);
+}
+
+.royale-alive-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.34rem;
+}
+
+.royale-tombstone-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.26rem;
+}
+
+.royale-tombstone {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  padding: 0.3rem 0.52rem;
+  border-radius: 8px;
+  background-color: color-mix(in oklab, var(--bg-surface) 74%, var(--bg-elevated));
+  border: 1px dashed color-mix(in oklab, var(--border-strong) 58%, var(--border-subtle));
+  color: var(--text-muted);
+  opacity: 0.74;
+  font-size: 0.78rem;
+}
+
+.royale-tombstone-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.32rem;
+  text-decoration: line-through;
+}
+
+/* Team Clash Scoreboard Card */
+.team-clash-body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+}
+
+.team-scoreboard {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  padding: 0.55rem 0.65rem;
+  border-radius: var(--radius-md);
+  background: linear-gradient(
+    to right var(--in-oklab, ),
+    color-mix(in oklab, #ef4444 14%, var(--bg-elevated)),
+    var(--bg-elevated) 50%,
+    color-mix(in oklab, #3b82f6 14%, var(--bg-elevated))
+  );
+  border: 1px solid color-mix(in oklab, var(--border-strong) 65%, var(--border-subtle));
+  box-shadow: inset 0 1px 0 var(--border-highlight, rgba(255, 255, 255, 0.1));
+}
+
+.team-scoreboard-digits {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.4rem;
+}
+
+.team-score-side {
+  display: flex;
+  align-items: baseline;
+  gap: 0.38rem;
+  font-weight: 800;
+}
+
+.team-score-red {
+  color: var(--danger-color);
+}
+
+.team-score-blue {
+  color: var(--accent-color);
+}
+
+.team-score-num {
+  font-size: 1.32rem;
+  line-height: 1;
+}
+
+.team-score-vs {
+  font-size: 0.74rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: var(--text-muted);
+}
+
+.team-split-bar {
+  display: flex;
+  width: 100%;
+  height: 8px;
+  border-radius: 999px;
+  overflow: hidden;
+  background-color: color-mix(in oklab, var(--bg-canvas) 65%, var(--bg-surface));
+  border: 1px solid color-mix(in oklab, var(--border-subtle) 65%, transparent);
+}
+
+.team-split-red {
+  height: 100%;
+  background: linear-gradient(to right var(--in-oklab, ), #dc2626, #f87171);
+  transition: width 220ms var(--ease-out-expo, ease-out);
+}
+
+.team-split-blue {
+  height: 100%;
+  background: linear-gradient(to right var(--in-oklab, ), #60a5fa, #2563eb);
+  transition: width 220ms var(--ease-out-expo, ease-out);
+}
+
+.team-rosters {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.45rem;
+}
+
+.team-roster-col {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  padding: 0.42rem 0.48rem;
+  border-radius: 8px;
+  background-color: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+}
+
+.team-roster-col[data-team="red"] {
+  border-top: 2px solid #ef4444;
+}
+
+.team-roster-col[data-team="blue"] {
+  border-top: 2px solid #3b82f6;
+}
+
+.team-roster-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.28rem;
+}
+
+.team-round-dots {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.28rem;
+  font-size: 0.76rem;
+}
+
+/* Bounty Blitz Card */
+.bounty-blitz-body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.bounty-leader-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  padding: 0.58rem 0.72rem;
+  border-radius: var(--radius-md);
+  border: 1px solid color-mix(in oklab, var(--gold-color, var(--warning-color)) 68%, var(--border-subtle));
+  background: linear-gradient(
+    to bottom var(--in-oklab, ),
+    color-mix(in oklab, var(--gold-color, var(--warning-color)) 18%, var(--bg-elevated)),
+    color-mix(in oklab, var(--gold-color, var(--warning-color)) 7%, var(--bg-elevated))
+  );
+  box-shadow:
+    inset 0 1px 0 var(--border-highlight, rgba(255, 255, 255, 0.14)),
+    0 4px 16px color-mix(in oklab, var(--gold-color, var(--warning-color)) 16%, transparent);
+}
+
+.bounty-mutator-box {
+  padding: 0.42rem 0.58rem;
+  border-radius: 8px;
+  background-color: var(--bg-elevated);
+  border: 1px solid color-mix(in oklab, var(--accent-color) 36%, var(--border-subtle));
+  font-size: 0.78rem;
+  line-height: 1.45;
+}
+
+/* Standings & All-Bot Roster Controls */
+.standings-row {
+  display: flex;
+  flex-direction: column;
+  gap: 0.36rem;
+  padding: 0.5rem 0.62rem;
+  border-radius: 8px;
+  background-color: var(--bg-surface-2);
+  border: 1px solid var(--border-subtle);
+  border-inline-start: 3px solid var(--row-accent, var(--border-subtle));
+  transition: opacity 140ms ease, border-color 140ms ease, background-color 140ms ease;
+}
+
+.standings-row:hover {
+  border-color: var(--border-strong);
+  border-inline-start-color: var(--row-accent, var(--accent-color));
+  background-color: var(--bg-elevated);
+}
+
+.bot-faction-select {
+  padding: 0.14rem 0.36rem;
+  font-size: 0.76rem;
+  font-weight: 650;
+  border-radius: 6px;
+  border: 1px solid var(--faction-color, var(--border-subtle));
+  background-color: color-mix(in oklab, var(--faction-color, transparent) 12%, var(--bg-surface));
+  color: var(--text-primary);
+  box-shadow: none;
+  cursor: pointer;
+}
+
+.bot-faction-select:focus:not(:disabled) {
+  box-shadow: 0 0 0 2px color-mix(in oklab, var(--faction-color, var(--accent-color)) 28%, transparent);
+}
+
+.faction-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.32rem;
+  padding-bottom: 0.42rem;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.faction-toolbar-actions {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 0.28rem;
+}
+
+.faction-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.45rem;
+}
+
+.faction-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.34rem;
+  padding: 0.48rem 0.56rem;
+  border-radius: 8px;
+  background-color: var(--bg-surface-2);
+  border: 1px solid var(--border-subtle);
+  border-top: 2.5px solid var(--faction-color, var(--accent-color));
+}
+
+.faction-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.35rem;
+  font-size: 0.8rem;
+  font-weight: 750;
+}
+
+.faction-card-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.32rem;
+}
+
+.faction-dot {
+  width: 0.56rem;
+  height: 0.56rem;
+  border-radius: 999px;
+  background-color: var(--faction-color, var(--accent-color));
+  flex: 0 0 auto;
+}
+
+.faction-score-num {
+  font-size: 0.94rem;
+  font-weight: 800;
+  color: var(--faction-color, var(--text-primary));
+}
+
+.faction-unassigned-strip {
+  display: flex;
+  flex-direction: column;
+  gap: 0.28rem;
+  padding: 0.42rem 0.52rem;
+  border-radius: 8px;
+  border: 1px dashed var(--border-strong);
+  background-color: var(--bg-surface-2);
+}
+
+.empty-roster-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.5rem;
+  padding: 0.78rem 0.85rem;
+  border-radius: 9px;
+  border: 1px dashed var(--border-strong);
+  background-color: var(--bg-surface-2);
+}
+
+.empty-roster-card p {
+  margin: 0;
+  font-size: 0.82rem;
+  color: var(--text-muted);
+  line-height: 1.48;
+}
+
+.settings-map-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.65rem;
+}
+
+@media (max-width: 600px) {
+  .settings-map-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.standings-row[data-enabled="false"] {
+  opacity: 0.64;
+  background: color-mix(in oklab, var(--bg-surface) 72%, var(--bg-elevated));
+  border-style: dashed;
+  border-inline-start-style: solid;
+  border-inline-start-color: color-mix(in oklab, var(--row-accent, var(--border-subtle)) 38%, var(--border-subtle));
+}
+
+.standings-row[data-enabled="false"]:hover {
+  opacity: 0.86;
+}
+
+.standings-row-main {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.4rem;
+  flex-wrap: wrap;
+}
+
+.standings-row-stats {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  font-size: 0.78rem;
+  color: var(--text-muted);
+}
+
+.standings-actions {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.38rem;
+}
+
+.standings-toggle {
+  font-size: 0.78rem;
+  gap: 0.28rem;
+  padding: 0.14rem 0.42rem;
+  border-radius: 6px;
+  border: 1px solid color-mix(in oklab, var(--border-subtle) 85%, transparent);
+  background-color: color-mix(in oklab, var(--bg-surface) 72%, transparent);
+  user-select: none;
+}
+
+.standings-toggle:has(input:checked) {
+  border-color: color-mix(in oklab, var(--success-color) 52%, var(--border-subtle));
+  background-color: color-mix(in oklab, var(--success-color) 12%, var(--bg-surface));
+}
+
+/* Wagers & clickable pool rows */
+.wager-submit-row {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.55rem;
+}
+
+.subpanel-block {
+  display: flex;
+  flex-direction: column;
+  gap: 0.38rem;
+  padding-top: 0.45rem;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.subpanel-title {
+  margin: 0;
+  font-size: 0.84rem;
+  font-weight: 700;
+  color: var(--text-muted);
+}
+
+.pool-row {
+  width: 100%;
+  text-align: left;
+  color: var(--text-primary);
+  display: flex;
+  flex-direction: column;
+  gap: 0.32rem;
+  padding: 0.48rem 0.64rem;
+  border-radius: 9px;
+  background-color: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+  box-shadow: inset 0 1px 0 var(--border-highlight, rgba(255, 255, 255, 0.06));
+  font-size: 0.82rem;
+  cursor: pointer;
+  transition:
+    border-color 140ms ease,
+    background-color 140ms ease,
+    box-shadow 150ms ease;
+}
+
+.pool-row:hover {
+  border-color: color-mix(in oklab, var(--row-accent, var(--accent-color)) 72%, var(--border-strong));
+  background-color: color-mix(in oklab, var(--row-accent, var(--accent-color)) 10%, var(--bg-elevated));
+}
+
+.pool-row.is-selected {
+  border-color: var(--accent-color);
+  background-color: color-mix(in oklab, var(--accent-color) 12%, var(--bg-elevated));
+  box-shadow:
+    0 0 0 1px var(--accent-color),
+    0 4px 16px color-mix(in oklab, var(--accent-color) 20%, transparent);
+}
+
+.pool-row-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.45rem;
+  width: 100%;
+}
+
+.pool-bar-track {
+  width: 100%;
+  height: 7px;
+  border-radius: 999px;
+  background-color: color-mix(in oklab, var(--bg-canvas) 68%, var(--bg-surface));
+  border: 1px solid color-mix(in oklab, var(--border-subtle) 55%, transparent);
+  overflow: hidden;
+}
+
+.pool-bar-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(
+    to right var(--in-oklab, ),
+    color-mix(in oklab, var(--row-accent, var(--accent-color)) 78%, white),
+    var(--row-accent, var(--accent-color))
+  );
+  transition: width 220ms var(--ease-out-expo, ease-out);
+}
+
+/* Settings & Replay dialogs */
+.mode-select-group {
+  width: 100%;
+  gap: 0.38rem;
+}
+
+.mode-select-group select {
+  width: 100%;
+}
+
+.mode-rule-hint {
+  margin: 0.08rem 0 0;
+  padding: 0.4rem 0.62rem;
+  border-radius: 7px;
+  border-inline-start: 2.5px solid var(--accent-color);
+  background-color: color-mix(in oklab, var(--accent-color) 8%, var(--bg-surface));
+  color: var(--text-muted);
+  font-size: 0.8rem;
+  line-height: 1.45;
+}
+
+.mutator-toggle-row {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  margin-top: 0.58rem;
+  padding: 0.45rem 0.62rem;
+  border-radius: 8px;
+  border: 1px solid var(--border-subtle);
+  background-color: var(--bg-surface);
+  font-size: 0.82rem;
+  line-height: 1.4;
+}
+
+.mutator-toggle-row:hover {
+  border-color: var(--border-strong);
+}
+
+.mutator-toggle-row:has(input:checked) {
+  border-color: color-mix(in oklab, var(--gold-color, var(--warning-color)) 64%, var(--border-subtle));
+  background-color: color-mix(in oklab, var(--gold-color, var(--warning-color)) 11%, var(--bg-surface));
+}
+
+.settings-params-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.75rem 1rem;
+}
+
+@media (max-width: 600px) {
+  .settings-params-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.replay-history-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  max-height: 400px;
+  overflow-y: auto;
+}
+
+.replay-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+  padding: 0.6rem 0.75rem;
+  border-radius: 8px;
+  background-color: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+}
+
+.replay-item-info {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  min-width: 0;
+}
+
+.replay-item-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.file-upload-btn:focus-within {
+  outline: 2px solid var(--accent-color);
+  outline-offset: 2px;
+}
+
+/* High Contrast Mode (Windows Forced Colors) */
+@media (forced-colors: active) {
+  .live-pulse-dot {
+    background-color: Highlight;
+    border: 1px solid CanvasText;
+    box-shadow: none;
+  }
+
+  .standings-row,
+  .pool-row,
+  .aftermath-card,
+  .arena-dock,
+  .broadcast-scoreboard-capsule,
+  .mutator-banner-pill,
+  .team-scoreboard,
+  .bounty-leader-card,
+  .robin-row,
+  .royale-tombstone {
+    border-color: ButtonBorder;
+    box-shadow: none;
+  }
+
+  .royale-tombstone {
+    opacity: 1;
+  }
+
+  .team-split-red,
+  .team-split-blue {
+    background: Highlight;
+  }
+
+  .standings-row[data-enabled="false"] {
+    opacity: 1;
+    border-style: dashed;
+  }
+
+  .pool-row.is-selected {
+    border-color: Highlight;
+    outline: 2px solid Highlight;
+  }
+
+  .pool-bar-fill {
+    background: Highlight;
+  }
+}
+
+/* Responsive fallback on narrower screens (< 1040px) */
+@media (max-width: 1039px) {
+  .arena-cockpit {
+    flex-direction: column;
+    overflow: visible;
+  }
+
+  .arena-stage-frame {
+    min-height: 420px;
+  }
+
+  .arena-stage-frame .arena-canvas {
+    aspect-ratio: 16 / 10;
+    height: auto;
+  }
+
+  .arena-dock {
+    width: 100%;
+    flex: none;
+  }
+
+  .aftermath-card {
+    position: static;
+    transform: none;
+    width: 100%;
+    max-height: none;
+    margin-top: 0.65rem;
+  }
+}

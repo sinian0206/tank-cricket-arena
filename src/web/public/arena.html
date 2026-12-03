@@ -1,0 +1,554 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="color-scheme" content="light dark">
+  <title>赛场大屏 · 电子斗蛐蛐 Tank Cricket Arena</title>
+  <link rel="stylesheet" href="/styles.css">
+  <link rel="stylesheet" href="/arena.css">
+</head>
+<body class="cockpit-body arena-page">
+  <header class="app-header arena-header">
+    <div class="brand-group arena-brand-group">
+      <h1 class="brand-title">电子斗蛐蛐</h1>
+      <a href="/" class="btn btn-secondary btn-sm">编程工作台</a>
+      <button type="button" id="copy-lan-url-btn" class="lan-url-chip" title="点击一键复制局域网参战地址">
+        <span class="lan-url-label">参战地址</span>
+        <code id="lan-url-text" class="lan-url-code">http://127.0.0.1:3000</code>
+        <span id="copy-lan-feedback" class="badge badge-accent">复制</span>
+      </button>
+    </div>
+
+    <div class="broadcast-scoreboard-capsule" aria-label="实时赛况记分牌">
+      <span class="live-pulse-dot" aria-hidden="true"></span>
+      <span id="mode-pill" class="badge badge-accent">自由混战</span>
+      <span id="phase-badge" class="badge badge-accent phase-badge">备战大厅</span>
+      <span id="round-badge" class="badge mono-num">第 0 / 5 局</span>
+      <div id="countdown-timer" class="countdown-timer mono-num" aria-live="polite">00:00</div>
+      <span id="fps-telemetry-pill" class="badge badge-muted mono-num">0 FPS · 60 TPS</span>
+    </div>
+
+    <div class="arena-command-actions">
+      <div class="host-controls-bar" role="group" aria-label="主持人控制台">
+        <button type="button" id="btn-start-series" class="btn btn-primary btn-sm">开始系列赛</button>
+        <button type="button" id="btn-quick-bout" class="btn btn-secondary btn-sm">单局快斗</button>
+        <button type="button" id="btn-skip-betting" class="btn btn-secondary btn-sm">跳过竞猜</button>
+        <button type="button" id="btn-stop-series" class="btn btn-danger btn-sm">停止</button>
+      </div>
+
+      <div class="header-actions arena-controls-group">
+        <button type="button" id="open-replay-btn" class="btn btn-secondary btn-sm">回放</button>
+        <button type="button" id="open-settings-btn" class="btn btn-secondary btn-sm">设置</button>
+        <button type="button" id="theme-toggle-btn" class="btn btn-secondary btn-sm">主题: 自动</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="arena-cockpit">
+    <section class="contain-panel arena-viewport-col" aria-label="实时战术战场视口">
+      <div id="arena-stage-frame" class="canvas-frame arena-stage-frame">
+        <canvas id="arena-canvas" class="arena-canvas" width="960" height="600" aria-label="电子斗蛐蛐实时战斗画布"></canvas>
+
+        <!-- Top-Left Live Combatant HUD Strip -->
+        <div class="hud-layer hud-top-left">
+          <div id="combatant-hud-strip" class="combatant-hud-strip" aria-label="参战坦克实时状态"></div>
+        </div>
+
+        <!-- Top-Center Match Banner, Mutator Pill & Bullet-Time Alert -->
+        <div class="hud-layer hud-top-center">
+          <div id="match-banner" class="hud-banner-pill">等待参战坦克集结...</div>
+          <div id="mutator-banner" class="mutator-banner-pill" hidden aria-live="polite"></div>
+          <div id="bullet-time-banner" class="bullet-time-banner hud-pulse" hidden aria-live="polite">
+            <span class="bullet-time-tag">BULLET TIME · 0.25x</span>
+            <span class="bullet-time-sub">绝杀瞬间慢放</span>
+          </div>
+        </div>
+
+        <!-- Top-Right Connection Pills & Kill Feed Toasts -->
+        <div class="hud-layer hud-top-right">
+          <button type="button" id="restore-dock-btn" class="btn btn-secondary btn-sm hud-restore-dock-btn" aria-controls="arena-dock" hidden>[Z] 展开侧栏</button>
+          <div class="hud-status-pills">
+            <span id="ws-status-pill" class="badge">连接中...</span>
+            <span id="replay-mode-pill" class="badge badge-warning" hidden>回放模式</span>
+            <button type="button" id="open-awards-btn" class="btn btn-secondary btn-sm" hidden>查看封神榜</button>
+          </div>
+          <div id="kill-feed-toasts" class="kill-feed-toasts" aria-live="polite"></div>
+        </div>
+
+        <!-- Bottom Sudden-Death & Host Action Feedback -->
+        <div id="sudden-death-banner" class="sudden-death-banner hud-pulse" hidden aria-live="polite">
+          ⚡ 绝杀电网收缩中 · 离开安全区将持续扣血
+        </div>
+        <div id="action-feedback" class="status-banner arena-action-feedback" hidden aria-live="polite"></div>
+
+        <!-- Bottom Floating Replay Player Bar -->
+        <div id="replay-player-bar" class="replay-player-bar hud-enter" hidden>
+          <div class="replay-controls-row">
+            <button type="button" id="replay-play-pause-btn" class="btn btn-primary btn-sm">暂停</button>
+            <label for="replay-scrubber" class="sr-only">回放进度条</label>
+            <input id="replay-scrubber" class="replay-scrubber" type="range" min="0" max="0" value="0">
+            <span id="replay-time-text" class="mono-num hud-time-text">00:00 / 00:00</span>
+          </div>
+          <div class="replay-controls-row">
+            <fieldset class="radio-fieldset replay-speed-fieldset">
+              <legend class="sr-only">回放倍速</legend>
+              <div class="radio-group">
+                <label class="radio-option">
+                  <input type="radio" name="replaySpeed" value="0.5">
+                  <span>0.5x</span>
+                </label>
+                <label class="radio-option">
+                  <input type="radio" name="replaySpeed" value="1" checked>
+                  <span>1x</span>
+                </label>
+                <label class="radio-option">
+                  <input type="radio" name="replaySpeed" value="2">
+                  <span>2x</span>
+                </label>
+              </div>
+            </fieldset>
+            <button type="button" id="replay-bar-export-btn" class="btn btn-secondary btn-sm">导出当前回放 (.json)</button>
+            <button type="button" id="replay-exit-btn" class="btn btn-danger btn-sm">退出回放返回直播</button>
+          </div>
+        </div>
+
+        <!-- Center-Bottom Floating Post-Bout Podium Card -->
+        <section id="aftermath-panel" class="card aftermath-card hud-enter" hidden aria-label="赛后封神榜">
+          <div class="card-header">
+            <div>
+              <h2 id="aftermath-heading" class="card-title">本局赛后封神榜</h2>
+              <p id="aftermath-winner-line" class="card-subtitle">胜者揭晓中...</p>
+            </div>
+            <div class="header-actions">
+              <button type="button" id="aftermath-modal-btn" class="btn btn-secondary btn-sm">全屏展示封神榜</button>
+              <button type="button" id="aftermath-dismiss-btn" class="btn btn-secondary btn-sm">收起</button>
+            </div>
+          </div>
+          <div id="aftermath-awards-grid" class="awards-grid"></div>
+          <div id="aftermath-payouts-wrap" class="payouts-strip"></div>
+        </section>
+      </div>
+
+      <!-- Compact Stage Control Rail: Direct Mode/Map Configuration & Viewport Toggles -->
+      <div class="stage-control-rail" role="toolbar" aria-label="战场快速控制栏">
+        <div class="stage-rail-group">
+          <label class="rail-select-wrap" for="quick-mode-select">
+            <span class="rail-label">赛制</span>
+            <select id="quick-mode-select" name="quickMode" class="rail-select">
+              <option value="free_for_all">自由混战</option>
+              <option value="duel_bracket">1v1 淘汰赛</option>
+              <option value="king_of_hill">擂台守擂赛</option>
+              <option value="round_robin">循环积分联赛</option>
+              <option value="elimination_royale">末位淘汰吃鸡</option>
+              <option value="bounty_blitz">道具狂欢乱斗</option>
+              <option value="team_clash">多阵营团战</option>
+            </select>
+          </label>
+          <label class="rail-select-wrap" for="quick-map-style-select">
+            <span class="rail-label">地图</span>
+            <select id="quick-map-style-select" name="quickMapStyle" class="rail-select">
+              <option value="classic">经典迷宫</option>
+              <option value="crossfire">十字竞技场</option>
+              <option value="fortress">对称堡垒</option>
+              <option value="pillars">矩阵柱阵</option>
+              <option value="corridors">折光长廊</option>
+              <option value="open_brawl">开阔乱斗</option>
+              <option value="random">每局随机</option>
+            </select>
+          </label>
+          <label class="rail-select-wrap" for="quick-map-theme-select">
+            <span class="rail-label">配色</span>
+            <select id="quick-map-theme-select" name="quickMapTheme" class="rail-select">
+              <option value="auto">随图搭配</option>
+              <option value="slate">玄铁工坊</option>
+              <option value="sandstone">荒漠沙盘</option>
+              <option value="blueprint">工程蓝图</option>
+              <option value="concrete">工业水泥</option>
+              <option value="forest">林地要塞</option>
+              <option value="monochrome">极简素描</option>
+            </select>
+          </label>
+        </div>
+
+        <div class="stage-rail-group">
+          <label class="check-option toggle-pill" for="brain-overlay-toggle">
+            <input type="checkbox" id="brain-overlay-toggle" name="brainOverlay">
+            <span>[Tab] AI 透视</span>
+          </label>
+          <label class="check-option toggle-pill" for="name-only-toggle">
+            <input type="checkbox" id="name-only-toggle" name="nameOnly">
+            <span>[N] 仅名称</span>
+          </label>
+          <label class="check-option toggle-pill" for="sound-toggle">
+            <input type="checkbox" id="sound-toggle" name="soundEnabled" checked>
+            <span>音效</span>
+          </label>
+          <button type="button" id="btn-reset-scores" class="btn btn-secondary btn-sm">重置积分</button>
+          <button type="button" id="toggle-dock-btn" class="btn btn-secondary btn-sm" aria-expanded="true" aria-controls="arena-dock" title="收起或展开右侧战术舱 (快捷键 Z)">[Z] 宽屏</button>
+          <button type="button" id="fullscreen-stage-btn" class="btn btn-secondary btn-sm" title="全屏放大战场视口 (快捷键 F)">[F] 全屏</button>
+        </div>
+      </div>
+    </section>
+
+    <aside id="arena-dock" class="contain-panel arena-dock" aria-label="赛事战术侧边舱">
+      <div id="arena-tabs" focusgroup="tablist nomemory" role="tablist" aria-label="赛场战术面板" class="tab-strip">
+        <button type="button" role="tab" id="tab-standings" aria-selected="true" tabindex="0" focusgroupstart>赛况与阵容</button>
+        <button type="button" role="tab" id="tab-wager" aria-selected="false" tabindex="-1">竞猜操盘</button>
+        <button type="button" role="tab" id="tab-killfeed" aria-selected="false" tabindex="-1">
+          <span>战报流水</span>
+          <span id="kill-unread-badge" class="badge badge-danger" hidden>0</span>
+        </button>
+      </div>
+
+      <div id="panel-standings" class="dock-tabpanel" role="tabpanel" aria-labelledby="tab-standings">
+        <div class="tabpanel-inner">
+          <section id="duel-bracket-card" class="card dock-card" hidden aria-label="1v1 淘汰赛程晋级树">
+            <div class="card-header">
+              <h2 class="card-title">1v1 淘汰赛程晋级树</h2>
+              <span id="bracket-status-badge" class="badge badge-accent">单败淘汰</span>
+            </div>
+            <div id="duel-bracket-tree" class="bracket-tree"></div>
+          </section>
+
+          <section id="king-hill-card" class="card dock-card" hidden aria-label="擂台守擂榜">
+            <div class="card-header">
+              <h2 class="card-title">擂台守擂榜</h2>
+              <span class="badge badge-warning">King of the Hill</span>
+            </div>
+            <div id="king-hill-body" class="king-hill-body"></div>
+          </section>
+
+          <section id="round-robin-card" class="card dock-card" hidden aria-label="循环积分联赛战况">
+            <div class="card-header">
+              <h2 class="card-title">循环积分联赛</h2>
+              <span id="robin-progress-badge" class="badge badge-accent mono-num">0 / 0 场</span>
+            </div>
+            <div id="round-robin-body" class="robin-body"></div>
+          </section>
+
+          <section id="royale-card" class="card dock-card" hidden aria-label="末位淘汰吃鸡赛况">
+            <div class="card-header">
+              <h2 class="card-title">末位淘汰吃鸡赛</h2>
+              <span id="royale-alive-badge" class="badge badge-danger mono-num">存活 0 台</span>
+            </div>
+            <div id="royale-body" class="royale-section"></div>
+          </section>
+
+          <section id="team-clash-card" class="card dock-card" hidden aria-label="多阵营团战指派与比分">
+            <div class="card-header">
+              <h2 class="card-title">多阵营团战</h2>
+              <span id="team-clash-score-badge" class="badge badge-accent mono-num">红 0 : 0 蓝</span>
+            </div>
+            <div id="team-clash-body" class="team-clash-body"></div>
+          </section>
+
+          <section id="bounty-blitz-card" class="card dock-card" hidden aria-label="道具狂欢赏金榜">
+            <div class="card-header">
+              <h2 class="card-title">道具狂欢赏金榜</h2>
+              <span id="bounty-blitz-badge" class="badge badge-warning">赏金 +2 分</span>
+            </div>
+            <div id="bounty-blitz-body" class="bounty-blitz-body"></div>
+          </section>
+
+          <section id="standings-card" class="card dock-card" aria-label="坦克积分天梯榜">
+            <div class="card-header">
+              <div>
+                <h2 class="card-title">参赛坦克与阵营指派</h2>
+                <p class="card-subtitle">可随时开关出战、指定所属阵营或移除坦克</p>
+              </div>
+              <span id="combatant-count-badge" class="badge mono-num">0 台出战 / 上限 10</span>
+            </div>
+            <div id="standings-list" class="leaderboard-list"></div>
+          </section>
+        </div>
+      </div>
+
+      <div id="panel-wager" class="dock-tabpanel" role="tabpanel" aria-labelledby="tab-wager" hidden>
+        <div class="tabpanel-inner">
+          <section id="wager-card" class="card dock-card" aria-label="蛐蛐币竞猜池与富豪榜">
+            <div class="card-header">
+              <div>
+                <h2 class="card-title">蛐蛐币竞猜池</h2>
+                <p class="card-subtitle">押注倒计时内可下单，破产自动续杯 200 币</p>
+              </div>
+              <span id="total-pot-badge" class="badge badge-warning mono-num">奖池 0 币</span>
+            </div>
+
+            <div class="wallet-summary">
+              <div>
+                <span class="muted-text">当前操盘手：</span>
+                <strong id="wallet-name-label">大屏观众</strong>
+              </div>
+              <div>
+                <span class="muted-text">余额：</span>
+                <span id="wallet-balance-label" class="coin-amount mono-num">1000 币</span>
+              </div>
+            </div>
+
+            <div class="wager-controls">
+              <div class="field-group">
+                <label for="wager-target-select" class="field-label">选择押注坦克（或点击下方赔率行快速选中）</label>
+                <select id="wager-target-select" name="wagerTargetId"></select>
+              </div>
+
+              <div class="wager-quick-btns">
+                <button type="button" class="btn btn-secondary btn-sm wager-preset-btn" data-amount="100">100 币</button>
+                <button type="button" class="btn btn-secondary btn-sm wager-preset-btn" data-amount="300">300 币</button>
+                <button type="button" id="wager-allin-btn" class="btn btn-secondary btn-sm">All-in</button>
+              </div>
+
+              <div class="wager-submit-row">
+                <div class="param-field">
+                  <label for="wager-amount-input" class="field-label">自定义下注额</label>
+                  <div class="param-input-wrap">
+                    <input
+                      id="wager-amount-input"
+                      name="wagerAmount"
+                      class="param-numeric-input"
+                      data-numeric-param
+                      type="text"
+                      inputmode="numeric"
+                      pattern="[0-9]+"
+                      value="100"
+                      data-min="1"
+                      data-max="100000"
+                      data-label="下注金额"
+                      autocomplete="off"
+                    >
+                    <span class="param-unit">币</span>
+                  </div>
+                </div>
+                <button type="button" id="place-wager-btn" class="btn btn-primary">押注这只蛐蛐</button>
+              </div>
+
+              <div id="wager-feedback" class="status-banner" hidden aria-live="polite"></div>
+            </div>
+
+            <div class="subpanel-block">
+              <h3 class="subpanel-title">当前押注分布（点击切换押注目标）</h3>
+              <div id="wager-pool-list" class="leaderboard-list"></div>
+            </div>
+
+            <div class="subpanel-block">
+              <h3 class="subpanel-title">最佳操盘手富豪榜</h3>
+              <div id="wallets-leaderboard" class="leaderboard-list"></div>
+            </div>
+          </section>
+        </div>
+      </div>
+
+      <div id="panel-killfeed" class="dock-tabpanel" role="tabpanel" aria-labelledby="tab-killfeed" hidden>
+        <div class="tabpanel-inner">
+          <section class="card dock-card" aria-label="实时击杀播报流">
+            <div class="card-header">
+              <h2 class="card-title">实时战报流水</h2>
+              <span class="card-subtitle">折射盲狙 · 回旋镖自杀 · 地雷伏击 · 电网淘汰</span>
+            </div>
+            <ul id="kill-feed-list" class="kill-feed-list">
+              <li class="muted-text">尚无战报事件，开战后将实时滚动播报。</li>
+            </ul>
+          </section>
+        </div>
+      </div>
+    </aside>
+  </main>
+
+  <!-- Host Settings Modal -->
+  <dialog id="settings-dialog" closedby="any" aria-labelledby="settings-title">
+    <div class="dialog-header">
+      <h2 id="settings-title" class="dialog-title">房间赛制与物理参数设置</h2>
+      <button type="button" class="btn btn-secondary btn-sm" data-dialog-close>关闭</button>
+    </div>
+    <form id="settings-form" method="dialog">
+      <div class="dialog-body">
+        <fieldset class="radio-fieldset">
+          <legend>赛制模式</legend>
+          <div class="field-group mode-select-group">
+            <label for="cfg-mode-select" class="field-label">选择赛制（7 种模式）</label>
+            <select id="cfg-mode-select" name="mode">
+              <option value="free_for_all">自由混战积分赛 (free_for_all)</option>
+              <option value="duel_bracket">1v1 单败淘汰赛 (duel_bracket)</option>
+              <option value="king_of_hill">擂台守擂悬赏赛 (king_of_hill)</option>
+              <option value="round_robin">循环积分联赛 (round_robin)</option>
+              <option value="elimination_royale">末位淘汰吃鸡赛 (elimination_royale)</option>
+              <option value="bounty_blitz">道具狂欢乱斗 (bounty_blitz)</option>
+              <option value="team_clash">多阵营团战 (team_clash)</option>
+            </select>
+            <p id="mode-rule-hint" class="mode-rule-hint">所有启用的坦克同场混战，按击杀与存活累计积分。</p>
+          </div>
+          <label class="check-option mutator-toggle-row" for="cfg-random-mutators">
+            <input type="checkbox" id="cfg-random-mutators" name="randomMutators">
+            <span>每局随机趣味词条（激光狂潮 / 极速狂飙 / 弹幕地狱 / 满地神装 / 铁甲护体）</span>
+          </label>
+        </fieldset>
+
+        <fieldset class="radio-fieldset">
+          <legend>地图样式与配色</legend>
+          <div class="settings-map-grid">
+            <div class="field-group">
+              <label for="cfg-map-style-select" class="field-label">战场地形结构</label>
+              <select id="cfg-map-style-select" name="mapStyle">
+                <option value="classic">经典迷宫 (classic)</option>
+                <option value="crossfire">十字竞技场 (crossfire)</option>
+                <option value="fortress">对称堡垒 (fortress)</option>
+                <option value="pillars">矩阵柱阵 (pillars)</option>
+                <option value="corridors">折光长廊 (corridors)</option>
+                <option value="open_brawl">开阔乱斗 (open_brawl)</option>
+                <option value="random">每局随机地形 (random)</option>
+              </select>
+            </div>
+            <div class="field-group">
+              <label for="cfg-map-theme-select" class="field-label">地图视觉风格</label>
+              <select id="cfg-map-theme-select" name="mapTheme">
+                <option value="auto">随地形自动搭配 (auto)</option>
+                <option value="slate">玄铁工坊 (slate)</option>
+                <option value="sandstone">荒漠沙盘 (sandstone)</option>
+                <option value="blueprint">工程蓝图 (blueprint)</option>
+                <option value="concrete">工业水泥 (concrete)</option>
+                <option value="forest">林地要塞 (forest)</option>
+                <option value="monochrome">极简素描 (monochrome)</option>
+              </select>
+            </div>
+          </div>
+        </fieldset>
+
+        <fieldset class="radio-fieldset">
+          <legend>迷宫规模</legend>
+          <div class="radio-group">
+            <label class="radio-option">
+              <input type="radio" name="mazeScale" value="compact">
+              <span>紧凑短兵 (compact)</span>
+            </label>
+            <label class="radio-option">
+              <input type="radio" name="mazeScale" value="standard" checked>
+              <span>标准迷宫 (standard)</span>
+            </label>
+            <label class="radio-option">
+              <input type="radio" name="mazeScale" value="spacious">
+              <span>宏大战场 (spacious)</span>
+            </label>
+            <label class="radio-option">
+              <input type="radio" name="mazeScale" value="colossal">
+              <span>超巨型战场 (colossal)</span>
+            </label>
+          </div>
+        </fieldset>
+
+        <div class="settings-params-grid">
+          <div class="param-field">
+            <label for="cfg-round-seconds" class="field-label">单局战斗时长</label>
+            <div class="param-input-wrap">
+              <input id="cfg-round-seconds" name="roundSeconds" class="param-numeric-input" data-numeric-param type="text" inputmode="numeric" pattern="[0-9]+" value="75" data-min="15" data-max="300" data-label="单局战斗时长" autocomplete="off">
+              <span class="param-unit">秒</span>
+            </div>
+          </div>
+
+          <div class="param-field">
+            <label for="cfg-total-rounds" class="field-label">系列赛总局数</label>
+            <div class="param-input-wrap">
+              <input id="cfg-total-rounds" name="totalRounds" class="param-numeric-input" data-numeric-param type="text" inputmode="numeric" pattern="[0-9]+" value="5" data-min="1" data-max="25" data-label="系列赛总局数" autocomplete="off">
+              <span class="param-unit">局</span>
+            </div>
+          </div>
+
+          <div class="param-field">
+            <label for="cfg-betting-seconds" class="field-label">竞猜押注时长</label>
+            <div class="param-input-wrap">
+              <input id="cfg-betting-seconds" name="bettingSeconds" class="param-numeric-input" data-numeric-param type="text" inputmode="numeric" pattern="[0-9]+" value="8" data-min="0" data-max="60" data-label="竞猜押注时长" autocomplete="off">
+              <span class="param-unit">秒</span>
+            </div>
+          </div>
+
+          <div class="param-field">
+            <label for="cfg-max-bots-per-bout" class="field-label">单局最大同场坦克数</label>
+            <div class="param-input-wrap">
+              <input id="cfg-max-bots-per-bout" name="maxBotsPerBout" class="param-numeric-input" data-numeric-param type="text" inputmode="numeric" pattern="[0-9]+" value="10" data-min="2" data-max="24" data-label="单局最大同场坦克数" autocomplete="off">
+              <span class="param-unit">台</span>
+            </div>
+          </div>
+
+          <div class="param-field">
+            <label for="cfg-max-ammo" class="field-label">单坦克弹匣上限</label>
+            <div class="param-input-wrap">
+              <input id="cfg-max-ammo" name="maxAmmo" class="param-numeric-input" data-numeric-param type="text" inputmode="numeric" pattern="[0-9]+" value="5" data-min="1" data-max="12" data-label="单坦克弹匣上限" autocomplete="off">
+              <span class="param-unit">发</span>
+            </div>
+          </div>
+
+          <div class="param-field">
+            <label for="cfg-max-bounces" class="field-label">炮弹最大折射次数</label>
+            <div class="param-input-wrap">
+              <input id="cfg-max-bounces" name="maxBounces" class="param-numeric-input" data-numeric-param type="text" inputmode="numeric" pattern="[0-9]+" value="6" data-min="0" data-max="12" data-label="炮弹最大折射次数" autocomplete="off">
+              <span class="param-unit">次</span>
+            </div>
+          </div>
+
+          <div class="param-field">
+            <label for="cfg-tank-speed" class="field-label">坦克前进速度</label>
+            <div class="param-input-wrap">
+              <input id="cfg-tank-speed" name="tankSpeed" class="param-numeric-input" data-numeric-param type="text" inputmode="numeric" pattern="[0-9]+" value="135" data-min="40" data-max="300" data-label="坦克前进速度" autocomplete="off">
+              <span class="param-unit">px/s</span>
+            </div>
+          </div>
+
+          <div class="param-field">
+            <label for="cfg-tick-budget" class="field-label">单帧沙盒算力预算</label>
+            <div class="param-input-wrap">
+              <input id="cfg-tick-budget" name="tickBudgetMs" class="param-numeric-input" data-numeric-param type="text" inputmode="numeric" pattern="[0-9]+" value="5" data-min="2" data-max="25" data-label="单帧沙盒算力预算" autocomplete="off">
+              <span class="param-unit">ms</span>
+            </div>
+          </div>
+        </div>
+
+        <div id="settings-error-banner" class="status-banner" data-tone="danger" hidden></div>
+      </div>
+      <div class="dialog-footer">
+        <button type="button" class="btn btn-secondary" data-dialog-close>取消</button>
+        <button type="submit" id="settings-save-btn" class="btn btn-primary">应用并保存设置</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Replay Center Modal -->
+  <dialog id="replay-dialog" closedby="any" aria-labelledby="replay-title">
+    <div class="dialog-header">
+      <h2 id="replay-title" class="dialog-title">回放中心 · 战役录像与离线导入导出</h2>
+      <button type="button" class="btn btn-secondary btn-sm" data-dialog-close>关闭</button>
+    </div>
+    <div class="dialog-body">
+      <div class="toolbar-row">
+        <div class="toolbar-group">
+          <button type="button" id="export-replay-btn" class="btn btn-primary btn-sm">导出当前回放 (.json)</button>
+          <label for="import-replay-file" class="btn btn-secondary btn-sm file-upload-btn">
+            导入本地回放 (.json)
+            <input id="import-replay-file" type="file" accept=".json,application/json" class="sr-only">
+          </label>
+        </div>
+        <button type="button" id="refresh-replays-btn" class="btn btn-secondary btn-sm">刷新服务器列表</button>
+      </div>
+      <div id="replay-dialog-status" class="status-banner" hidden aria-live="polite"></div>
+      <div id="replay-history-list" class="replay-history-list">
+        <p class="muted-text">暂无可回放记录，打完一局后将自动归档最近 10 场战役。</p>
+      </div>
+    </div>
+    <div class="dialog-footer">
+      <button type="button" class="btn btn-secondary" data-dialog-close>关闭</button>
+    </div>
+  </dialog>
+
+  <!-- Post-Bout / Series Awards Modal -->
+  <dialog id="awards-dialog" closedby="any" aria-labelledby="awards-title">
+    <div class="dialog-header">
+      <h2 id="awards-title" class="dialog-title">赛后封神榜与竞猜结算</h2>
+      <button type="button" class="btn btn-secondary btn-sm" data-dialog-close>关闭</button>
+    </div>
+    <div id="awards-dialog-body" class="dialog-body"></div>
+    <div class="dialog-footer">
+      <button type="button" class="btn btn-primary" data-dialog-close>继续观赛</button>
+    </div>
+  </dialog>
+
+  <script type="module" src="/arena-view.js"></script>
+</body>
+</html>

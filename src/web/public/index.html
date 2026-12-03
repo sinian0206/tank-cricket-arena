@@ -1,0 +1,490 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>电子斗蛐蛐：坦克迷宫竞技场 · 选手工坊</title>
+  <link rel="stylesheet" href="/styles.css">
+  <link rel="stylesheet" href="/workbench.css">
+</head>
+<body class="cockpit-body workbench-page">
+  <header class="app-header studio-header">
+    <div class="brand-group studio-brand">
+      <h1 class="brand-title">电子斗蛐蛐 · 选手工坊</h1>
+      <span id="tank-preview-badge" class="tank-badge" style="--badge-bg: #22c55e;">闪电几何号</span>
+    </div>
+
+    <div id="starter-templates" class="template-strip" role="group" aria-label="开局模板">
+      <button type="button" class="btn btn-secondary btn-sm" data-template-index="0">模板 1</button>
+      <button type="button" class="btn btn-secondary btn-sm" data-template-index="1">模板 2</button>
+      <button type="button" class="btn btn-secondary btn-sm" data-template-index="2">模板 3</button>
+      <button type="button" class="btn btn-secondary btn-sm" data-template-index="3">模板 4</button>
+    </div>
+
+    <nav class="header-actions studio-actions" aria-label="工坊工具与页面导航">
+      <button type="button" id="open-prompt-btn" class="btn btn-secondary btn-sm">AI 提示词</button>
+      <button type="button" id="open-api-btn" class="btn btn-secondary btn-sm">API 手册</button>
+      <button type="button" id="theme-toggle-btn" class="btn btn-secondary btn-sm">主题: 自动</button>
+      <a href="/arena" class="btn btn-primary btn-sm">前往大屏观战台</a>
+    </nav>
+  </header>
+
+  <main class="workbench-shell">
+    <!-- Left Column: IDE Script Authoring & Upload -->
+    <section class="ide-column contain-panel" aria-labelledby="workbench-form-title">
+      <div class="card ide-card">
+        <form id="bot-form" class="bot-form" method="post" action="/api/bots" aria-labelledby="workbench-form-title">
+          <div class="garage-dock-bar">
+            <div class="garage-dock-header">
+              <div class="garage-dock-title-group">
+                <span class="garage-title">我的车库</span>
+                <span id="garage-count-badge" class="badge badge-accent mono-num">1 辆 · 0 辆已上场</span>
+              </div>
+              <div class="garage-actions">
+                <button type="button" id="garage-new-btn" class="btn btn-secondary btn-sm">+ 新建</button>
+                <button type="button" id="garage-clone-btn" class="btn btn-secondary btn-sm">克隆</button>
+                <label for="import-bot-js-file" class="btn btn-secondary btn-sm file-upload-btn">导入 .js<input id="import-bot-js-file" type="file" accept=".js,text/javascript" multiple class="sr-only"></label>
+                <button type="button" id="export-bot-js-btn" class="btn btn-secondary btn-sm">导出 .js</button>
+                <button type="button" id="garage-deploy-all-btn" class="btn btn-secondary btn-sm">全部上场</button>
+              </div>
+            </div>
+            <div id="garage-slots-list" class="garage-slots-strip" role="region" aria-label="我的坦克车库槽位"></div>
+          </div>
+
+          <div class="profile-strip">
+            <div class="profile-row-main">
+              <div class="field-group compact-field">
+                <label class="field-label" for="bot-name">坦克名称</label>
+                <input
+                  id="bot-name"
+                  name="name"
+                  type="text"
+                  required
+                  maxlength="24"
+                  value="闪电几何号"
+                  placeholder="例如：闪电几何号"
+                  autocorrect="off"
+                  autocapitalize="none"
+                  spellcheck="false"
+                >
+              </div>
+
+              <div class="field-group compact-field">
+                <label class="field-label" for="bot-author">作者署名</label>
+                <input
+                  id="bot-author"
+                  name="author"
+                  type="text"
+                  maxlength="24"
+                  value="工坊车手"
+                  placeholder="你的昵称"
+                  autocorrect="off"
+                  autocapitalize="none"
+                  spellcheck="false"
+                >
+              </div>
+
+              <div class="field-group compact-field">
+                <label class="field-label" for="bot-team-select">阵营指派</label>
+                <select id="bot-team-select" name="team" class="compact-select">
+                  <option value="">自动分队</option>
+                  <option value="red">红队</option>
+                  <option value="blue">蓝队</option>
+                  <option value="gold">金队</option>
+                  <option value="green">绿队</option>
+                  <option value="purple">紫队</option>
+                  <option value="orange">橙队</option>
+                </select>
+              </div>
+
+              <div class="field-group compact-field">
+                <label class="field-label" for="bot-color">车体色</label>
+                <div class="color-row compact-color-row">
+                  <input id="bot-color" name="color" type="color" value="#22c55e" class="color-picker-input">
+                  <span id="bot-color-hex" class="mono-num muted-text">#22c55e</span>
+                </div>
+              </div>
+
+              <div class="field-group compact-field">
+                <label class="field-label" for="bot-accent-color">高光色</label>
+                <div class="color-row compact-color-row">
+                  <input id="bot-accent-color" name="accentColor" type="color" value="#bef264" class="color-picker-input">
+                  <span id="bot-accent-hex" class="mono-num muted-text">#bef264</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="profile-row-taunts">
+              <div class="field-group compact-field">
+                <label class="field-label" for="bot-intro-taunt">开场垃圾话（最多 14 字）</label>
+                <input
+                  id="bot-intro-taunt"
+                  name="introTaunt"
+                  type="text"
+                  maxlength="14"
+                  value="几何学从不撒谎！"
+                  placeholder="开场气泡宣言"
+                  autocorrect="off"
+                  autocapitalize="none"
+                  spellcheck="false"
+                >
+              </div>
+
+              <div class="field-group compact-field">
+                <label class="field-label" for="bot-kill-taunt">击杀垃圾话（最多 14 字）</label>
+                <input
+                  id="bot-kill-taunt"
+                  name="killTaunt"
+                  type="text"
+                  maxlength="14"
+                  value="计算完毕，下一位！"
+                  placeholder="击杀对手时弹出"
+                  autocorrect="off"
+                  autocapitalize="none"
+                  spellcheck="false"
+                >
+              </div>
+            </div>
+          </div>
+
+          <div class="editor-workspace">
+            <div class="editor-toolbar">
+              <div class="editor-title-group">
+                <h2 id="workbench-form-title" class="ide-section-title">坦克决策脚本</h2>
+                <label class="field-hint" for="bot-code"><code>function onTick(state, memory, utils)</code></label>
+              </div>
+              <div class="editor-meta-group">
+                <span id="editor-cursor-pos" class="mono-num editor-cursor-pos">行 1 · 列 1</span>
+                <span class="field-hint editor-shortcuts"><kbd>Tab</kbd> 缩进 · <kbd>Esc</kbd>+<kbd>Tab</kbd> 切出 · <kbd>Ctrl+Enter</kbd> 试跑 · <kbd>Ctrl+S</kbd> 部署</span>
+              </div>
+            </div>
+
+            <div class="code-editor-shell">
+              <div id="code-line-gutter" class="code-line-gutter mono-num" aria-hidden="true">1</div>
+              <textarea
+                id="bot-code"
+                name="code"
+                class="code-editor code-editor-input"
+                required
+                wrap="off"
+                autocorrect="off"
+                autocapitalize="none"
+                spellcheck="false"
+                aria-describedby="code-editor-hint"
+              ></textarea>
+            </div>
+            <span id="code-editor-hint" class="sr-only">严禁死循环；按 Escape 后再按 Tab 可跳出代码编辑框。本地沙盒超过 80ms 会触发看门狗熔断。</span>
+          </div>
+
+          <div class="ide-footer">
+            <div class="toolbar-row ide-footer-actions">
+              <div class="toolbar-group">
+                <button type="submit" id="submit-bot-btn" class="btn btn-primary">部署到局域网赛场</button>
+                <button type="button" id="deploy-as-new-btn" class="btn btn-secondary">另存为新坦克上场</button>
+                <button type="button" id="toggle-slot-enabled-btn" class="btn btn-secondary btn-sm" hidden>休战</button>
+              </div>
+              <div class="toolbar-group">
+                <button type="button" id="run-sparring-btn" class="btn btn-secondary btn-sm">应用并重跑陪练</button>
+                <button type="button" id="delete-slot-btn" class="btn btn-danger btn-sm">移除槽位</button>
+              </div>
+            </div>
+
+            <div id="upload-status" class="status-banner compact-banner" role="status" aria-live="polite">
+              尚未上传到局域网房间。你可以先用右侧本地沙盒调试，或从车库管理多辆坦克。
+            </div>
+          </div>
+        </form>
+      </div>
+    </section>
+
+    <!-- Right Column: High-FPS Local Sparring Lab + 2-Tab LAN Hub -->
+    <section class="lab-column contain-panel" aria-label="本地沙盒陪练与局域网实时互动">
+      <section id="sparring-stage-container" class="card sparring-stage-card" aria-label="本地私有陪练场">
+        <div class="sparring-header">
+          <div class="sparring-title-group">
+            <h2 class="card-title">本地私有陪练场</h2>
+            <span id="sparring-status-badge" class="badge badge-success">沙盒就绪</span>
+          </div>
+          <div class="toolbar-group">
+            <span id="tick-ms-meter" class="mono-num telemetry-pill">0 FPS · 0.00 ms/tick</span>
+            <button type="button" id="open-battle-report-btn" class="btn btn-secondary btn-sm" hidden>战报诊断</button>
+            <button type="button" id="expand-sparring-btn" class="btn btn-secondary btn-sm" aria-expanded="false" aria-controls="lan-hub-card" title="收起下方竞猜面板并拓宽本地陪练战场">放大战场</button>
+          </div>
+        </div>
+
+        <div class="toolbar-row sparring-controls">
+          <div class="toolbar-group">
+            <fieldset class="radio-fieldset compact-fieldset">
+              <legend class="sr-only">陪练人数</legend>
+              <div class="radio-group compact-radio-group">
+                <label class="radio-option">
+                  <input type="radio" name="sparring-opponents" value="1">
+                  <span>1v1</span>
+                </label>
+                <label class="radio-option">
+                  <input type="radio" name="sparring-opponents" value="2" checked>
+                  <span>1v2</span>
+                </label>
+                <label class="radio-option">
+                  <input type="radio" name="sparring-opponents" value="3">
+                  <span>1v3</span>
+                </label>
+                <label class="radio-option">
+                  <input type="radio" name="sparring-opponents" value="garage">
+                  <span>车库内战</span>
+                </label>
+              </div>
+            </fieldset>
+
+            <fieldset class="radio-fieldset compact-fieldset">
+              <legend class="sr-only">陪练战场规模</legend>
+              <div class="radio-group compact-radio-group">
+                <label class="radio-option"><input type="radio" name="sparring-scale" value="compact"><span>紧凑</span></label>
+                <label class="radio-option"><input type="radio" name="sparring-scale" value="standard" checked><span>标准</span></label>
+                <label class="radio-option"><input type="radio" name="sparring-scale" value="spacious"><span>宏大</span></label>
+                <label class="radio-option"><input type="radio" name="sparring-scale" value="colossal"><span>超巨</span></label>
+              </div>
+            </fieldset>
+
+            <label class="sparring-select-wrap" for="sparring-map-style">
+              <span class="sparring-select-label">地形</span>
+              <select id="sparring-map-style" name="sparringMapStyle" class="sparring-select">
+                <option value="classic">经典迷宫</option>
+                <option value="crossfire">十字竞技场</option>
+                <option value="fortress">对称堡垒</option>
+                <option value="pillars">矩阵柱阵</option>
+                <option value="corridors">折光长廊</option>
+                <option value="open_brawl">开阔乱斗</option>
+                <option value="random">随机</option>
+              </select>
+            </label>
+
+            <label class="sparring-select-wrap" for="sparring-map-theme">
+              <span class="sparring-select-label">配色</span>
+              <select id="sparring-map-theme" name="sparringMapTheme" class="sparring-select">
+                <option value="auto">随图搭配</option>
+                <option value="slate">玄铁工坊</option>
+                <option value="sandstone">荒漠沙盘</option>
+                <option value="blueprint">工程蓝图</option>
+                <option value="concrete">工业水泥</option>
+                <option value="forest">林地要塞</option>
+                <option value="monochrome">极简素描</option>
+              </select>
+            </label>
+          </div>
+
+          <div class="toolbar-group">
+            <label class="check-option compact-check" for="sparring-brain-toggle">
+              <input type="checkbox" id="sparring-brain-toggle" checked>
+              <span>AI 脑回路</span>
+            </label>
+            <label class="check-option compact-check" for="sparring-name-only-toggle">
+              <input type="checkbox" id="sparring-name-only-toggle" name="sparringNameOnly">
+              <span>仅显示名称</span>
+            </label>
+            <button type="button" id="reroll-maze-btn" class="btn btn-secondary btn-sm">重随迷宫</button>
+            <button type="button" id="toggle-sparring-btn" class="btn btn-secondary btn-sm">暂停</button>
+            <button type="button" id="restart-sparring-btn" class="btn btn-secondary btn-sm">重开</button>
+          </div>
+        </div>
+
+        <div class="canvas-frame sparring-canvas-frame">
+          <canvas id="sparring-canvas" class="arena-canvas" width="800" height="500" aria-label="本地陪练迷宫画布"></canvas>
+        </div>
+
+        <div class="telemetry-bar compact-telemetry">
+          <span id="sparring-telemetry" class="mono-num">待命中</span>
+        </div>
+
+        <div id="sparring-error-banner" class="status-banner compact-banner" data-tone="danger" hidden role="alert"></div>
+      </section>
+
+      <section id="lan-hub-card" class="card lan-hub-card" aria-label="局域网实时竞猜与榜单">
+        <div id="workbench-tabs" focusgroup="tablist nomemory" role="tablist" aria-label="局域网互动面板" class="tab-strip">
+          <button type="button" role="tab" id="tab-wager" aria-selected="true" focusgroupstart>实时竞猜</button>
+          <button type="button" role="tab" id="tab-ranks" aria-selected="false">赛场榜单</button>
+        </div>
+
+        <div role="tabpanel" aria-labelledby="tab-wager" tabindex="0">
+          <div class="tabpanel-inner">
+            <div class="wallet-summary compact-wallet">
+              <div class="toolbar-group">
+                <label class="field-label" for="wallet-name">操盘手</label>
+                <input
+                  id="wallet-name"
+                  name="walletName"
+                  type="text"
+                  maxlength="20"
+                  placeholder="匿名观战客"
+                  autocorrect="off"
+                  autocapitalize="none"
+                  spellcheck="false"
+                  class="wallet-name-input"
+                >
+                <button type="button" id="register-wallet-btn" class="btn btn-secondary btn-sm">绑定钱包</button>
+              </div>
+              <div class="wallet-balance-wrap">
+                <span class="muted-text">余额：</span>
+                <span id="wallet-balance" class="coin-amount mono-num">-- 蛐蛐币</span>
+              </div>
+            </div>
+
+            <div class="wager-controls compact-wager-controls">
+              <div class="wager-inputs-row">
+                <div class="field-group compact-field">
+                  <label class="field-label" for="wager-bot-select">押注目标坦克</label>
+                  <select id="wager-bot-select" name="wagerBotId">
+                    <option value="">等待房间同步参赛名单...</option>
+                  </select>
+                </div>
+
+                <div class="param-field compact-field">
+                  <label class="field-label" for="wager-amount-input">下注金额</label>
+                  <div class="param-input-wrap">
+                    <input
+                      id="wager-amount-input"
+                      name="wagerAmount"
+                      type="text"
+                      inputmode="numeric"
+                      pattern="[0-9]+"
+                      value="100"
+                      class="param-numeric-input"
+                      data-numeric-param
+                      data-min="1"
+                      data-max="999999"
+                      data-label="下注金额"
+                      autocomplete="off"
+                    >
+                    <span class="param-unit">币</span>
+                  </div>
+                </div>
+              </div>
+
+              <div class="toolbar-row">
+                <div class="wager-quick-btns">
+                  <button type="button" class="btn btn-secondary btn-sm" data-quick-bet="100">100 币</button>
+                  <button type="button" class="btn btn-secondary btn-sm" data-quick-bet="300">300 币</button>
+                  <button type="button" class="btn btn-secondary btn-sm" data-quick-bet="all">All-in</button>
+                </div>
+                <button type="button" id="place-wager-btn" class="btn btn-primary btn-sm">确认下注</button>
+              </div>
+
+              <div id="wager-status" class="status-banner compact-banner" role="status" aria-live="polite">
+                在大厅待机或竞猜倒计时阶段可下注，按赔率池瓜分蛐蛐币。
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div role="tabpanel" aria-labelledby="tab-ranks" hidden>
+          <div class="tabpanel-inner">
+            <div class="lan-status-strip">
+              <span id="lan-mode-info" class="card-subtitle">正在连接局域网房间...</span>
+              <span id="lan-phase-badge" class="badge badge-muted">连接中</span>
+            </div>
+
+            <div class="leaderboards-grid">
+              <div class="field-group">
+                <h3 class="field-label">坦克积分榜</h3>
+                <div id="tank-leaderboard" class="leaderboard-list">
+                  <div class="muted-text">暂无赛场数据</div>
+                </div>
+              </div>
+              <div class="field-group">
+                <h3 class="field-label">最佳操盘手</h3>
+                <div id="bettor-leaderboard" class="leaderboard-list">
+                  <div class="muted-text">暂无押注排行</div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+    </section>
+  </main>
+
+  <!-- Modal 1: AI Prompt Copier -->
+  <dialog id="prompt-dialog" closedby="any" aria-labelledby="prompt-title">
+    <div class="dialog-header">
+      <h2 id="prompt-title" class="dialog-title">一键复制 AI 代写提示词</h2>
+      <button type="button" class="btn btn-secondary btn-sm" data-dialog-close aria-label="关闭弹窗">关闭</button>
+    </div>
+    <div class="dialog-body">
+      <p class="card-subtitle">复制下方提示词发给任意大模型，即可生成可直接上场运行的坦克 <code>onTick</code> 脚本：</p>
+      <pre><code id="ai-prompt-preview">正在加载内置提示词...</code></pre>
+    </div>
+    <div class="dialog-footer">
+      <span id="copy-prompt-feedback" class="muted-text" aria-live="polite"></span>
+      <button type="button" id="copy-ai-prompt-btn" class="btn btn-primary">一键复制提示词</button>
+      <button type="button" class="btn btn-secondary" data-dialog-close>关闭</button>
+    </div>
+  </dialog>
+
+  <!-- Modal 2: API Quick Reference (hydrated dynamically from /shared/bot-api-spec.js) -->
+  <dialog id="api-dialog" closedby="any" aria-labelledby="api-title">
+    <div class="dialog-header">
+      <h2 id="api-title" class="dialog-title">Cricket AI API 速查手册 (v2)</h2>
+      <button type="button" class="btn btn-secondary btn-sm" data-dialog-close aria-label="关闭弹窗">关闭</button>
+    </div>
+    <div class="dialog-body">
+      <div id="api-dialog-body" class="api-doc-grid">
+        <p class="card-subtitle">正在加载 Bot API v2 规范文档...</p>
+      </div>
+    </div>
+    <div class="dialog-footer">
+      <button type="button" class="btn btn-secondary" data-dialog-close>关闭</button>
+    </div>
+  </dialog>
+
+  <!-- Modal 3: Battle Report & AI Diagnostic Loop -->
+  <dialog id="battle-report-dialog" closedby="any" aria-labelledby="battle-report-title">
+    <div class="dialog-header">
+      <h2 id="battle-report-title" class="dialog-title">赛后战报与 AI 诊断</h2>
+      <button type="button" class="btn btn-secondary btn-sm" data-dialog-close aria-label="关闭弹窗">关闭</button>
+    </div>
+    <div class="dialog-body report-dialog-body">
+      <div class="report-hero">
+        <span id="battle-report-outcome-badge" class="badge">待分析</span>
+        <p id="battle-report-headline" class="report-headline">请先完成一局本地陪练或运行多局基准测试。</p>
+      </div>
+
+      <div id="battle-report-metrics" class="report-metrics-grid" aria-label="核心遥测指标"></div>
+
+      <div id="battle-report-death-cause" class="status-banner compact-banner">暂无阵亡记录</div>
+
+      <section class="report-section" aria-labelledby="report-insights-heading">
+        <h3 id="report-insights-heading" class="report-section-title">诊断洞察与改进建议</h3>
+        <div id="battle-report-insights" class="report-insights-list"></div>
+      </section>
+
+      <section class="report-section" aria-labelledby="report-perbot-heading">
+        <h3 id="report-perbot-heading" class="report-section-title">全场选手战绩</h3>
+        <div id="battle-report-perbot" class="report-perbot-list"></div>
+      </section>
+
+      <section class="report-section report-benchmark-section" aria-labelledby="report-benchmark-heading">
+        <div class="toolbar-row">
+          <h3 id="report-benchmark-heading" class="report-section-title">多局确定性基准测试</h3>
+          <button type="button" id="run-benchmark-btn" class="btn btn-secondary btn-sm">基准测试 8 局</button>
+        </div>
+        <div class="benchmark-progress-wrap">
+          <div class="benchmark-progress-meta">
+            <label for="benchmark-progress" class="field-label">基准测试进度</label>
+            <span id="benchmark-progress-text" class="mono-num muted-text" role="status" aria-live="polite">尚未运行（8 局对抗内置助教）</span>
+          </div>
+          <progress id="benchmark-progress" max="100" value="0"></progress>
+        </div>
+        <div id="benchmark-summary-panel" class="benchmark-summary-panel" hidden></div>
+      </section>
+    </div>
+    <div class="dialog-footer">
+      <span id="copy-report-feedback" class="muted-text" role="status" aria-live="polite"></span>
+      <button type="button" id="copy-report-for-ai-btn" class="btn btn-primary">复制给 AI 改进</button>
+      <button type="button" class="btn btn-secondary" data-dialog-close>关闭</button>
+    </div>
+  </dialog>
+
+  <script type="module" src="/workbench.js"></script>
+</body>
+</html>
