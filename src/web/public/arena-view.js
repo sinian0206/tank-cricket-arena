@@ -12,6 +12,12 @@ import { createTacticalRenderer } from './tactical-renderer.js';
 import { initTabs } from './tabs-utils.js';
 import { initThemeToggle } from './theme-utils.js';
 import { FACTIONS, getFactionMeta } from '/shared/factions.js';
+import {
+  VIDEO_QUALITY_PRESETS,
+  exportReplayToHdVideo,
+  triggerBlobDownload,
+  formatBytes,
+} from './video-exporter.js';
 
 const STORAGE_KEYS = {
   walletId: 'tca_wallet_id_v1',
@@ -243,6 +249,7 @@ function queryElements() {
     replayPlayPauseBtn: document.getElementById('replay-play-pause-btn'),
     replayScrubber: document.getElementById('replay-scrubber'),
     replayTimeText: document.getElementById('replay-time-text'),
+    replayBarExportVideoBtn: document.getElementById('replay-bar-export-video-btn'),
     replayBarExportBtn: document.getElementById('replay-bar-export-btn'),
     replayExitBtn: document.getElementById('replay-exit-btn'),
 
@@ -251,6 +258,7 @@ function queryElements() {
     aftermathWinnerLine: document.getElementById('aftermath-winner-line'),
     aftermathAwardsGrid: document.getElementById('aftermath-awards-grid'),
     aftermathPayoutsWrap: document.getElementById('aftermath-payouts-wrap'),
+    aftermathExportVideoBtn: document.getElementById('aftermath-export-video-btn'),
     aftermathModalBtn: document.getElementById('aftermath-modal-btn'),
     aftermathDismissBtn: document.getElementById('aftermath-dismiss-btn'),
 
@@ -301,11 +309,23 @@ function queryElements() {
     settingsErrorBanner: document.getElementById('settings-error-banner'),
 
     replayDialog: document.getElementById('replay-dialog'),
+    exportVideoBtn: document.getElementById('export-video-btn'),
+    exportVideoQuality: document.getElementById('export-video-quality'),
+    exportVideoAudio: document.getElementById('export-video-audio'),
     exportReplayBtn: document.getElementById('export-replay-btn'),
     importReplayFile: document.getElementById('import-replay-file'),
     refreshReplaysBtn: document.getElementById('refresh-replays-btn'),
     replayDialogStatus: document.getElementById('replay-dialog-status'),
     replayHistoryList: document.getElementById('replay-history-list'),
+
+    videoExportDialog: document.getElementById('video-export-dialog'),
+    videoExportMeta: document.getElementById('video-export-meta'),
+    videoExportPreview: document.getElementById('video-export-preview'),
+    videoExportProgress: document.getElementById('video-export-progress'),
+    videoExportStatus: document.getElementById('video-export-status'),
+    videoExportFeedback: document.getElementById('video-export-feedback'),
+    cancelVideoExportBtn: document.getElementById('cancel-video-export-btn'),
+    closeVideoExportBtn: document.getElementById('close-video-export-btn'),
 
     awardsDialog: document.getElementById('awards-dialog'),
     awardsDialogBody: document.getElementById('awards-dialog-body'),
@@ -519,6 +539,7 @@ function initArenaPage() {
   // Initialize shared dialogs and numeric input guards
   setupDialog(els.settingsDialog);
   setupDialog(els.replayDialog);
+  setupDialog(els.videoExportDialog);
   setupDialog(els.awardsDialog);
   initAllNumericParamGuards(document);
   if (els.wagerAmountInput) {
@@ -1874,6 +1895,7 @@ function initArenaPage() {
               </div>
               <div class="replay-item-actions">
                 <button type="button" class="btn btn-primary btn-sm load-replay-btn" data-replay-id="${escapeHtml(item.id)}">加载播放</button>
+                <button type="button" class="btn btn-secondary btn-sm export-video-replay-btn" data-replay-id="${escapeHtml(item.id)}">导出高清视频</button>
                 <button type="button" class="btn btn-secondary btn-sm export-id-replay-btn" data-replay-id="${escapeHtml(item.id)}">导出 (.json)</button>
               </div>
             </div>
@@ -2277,8 +2299,9 @@ function initArenaPage() {
 
   els.replayHistoryList?.addEventListener('click', async (e) => {
     const loadBtn = e.target.closest('.load-replay-btn');
+    const exportVideoBtn = e.target.closest('.export-video-replay-btn');
     const exportBtn = e.target.closest('.export-id-replay-btn');
-    const replayId = loadBtn?.dataset.replayId || exportBtn?.dataset.replayId;
+    const replayId = loadBtn?.dataset.replayId || exportVideoBtn?.dataset.replayId || exportBtn?.dataset.replayId;
     if (!replayId) return;
 
     try {
@@ -2288,6 +2311,9 @@ function initArenaPage() {
       if (loadBtn) {
         loadReplayPackage(pkg);
         els.replayDialog.close();
+      } else if (exportVideoBtn) {
+        els.replayDialog.close();
+        void startHdVideoExport(pkg);
       } else if (exportBtn) {
         downloadReplayJson(pkg);
       }
@@ -2295,6 +2321,123 @@ function initArenaPage() {
       showBanner(els.replayDialogStatus, `获取回放失败：${err.message}`, 'danger');
     }
   });
+
+  let activeVideoAbortController = null;
+
+  els.cancelVideoExportBtn?.addEventListener('click', () => {
+    activeVideoAbortController?.abort();
+  });
+
+  els.videoExportDialog?.addEventListener('close', () => {
+    if (activeVideoAbortController) {
+      activeVideoAbortController.abort();
+      activeVideoAbortController = null;
+    }
+  });
+
+  async function resolveReplayPackageForExport(explicitPkg = null) {
+    if (explicitPkg && Array.isArray(explicitPkg.frames) && explicitPkg.frames.length > 0) {
+      return explicitPkg;
+    }
+    if (state.activeReplay && Array.isArray(state.activeReplay.frames) && state.activeReplay.frames.length > 0) {
+      return state.activeReplay;
+    }
+    const res = await fetch('/api/replays/latest');
+    if (!res.ok) {
+      throw new Error('当前暂无可导出的已完成战役回放，请先完成一局比赛或导入回放文件');
+    }
+    const pkg = await res.json();
+    if (!pkg || !Array.isArray(pkg.frames) || pkg.frames.length === 0) {
+      throw new Error('最新回放缺少有效帧数据');
+    }
+    return pkg;
+  }
+
+  async function startHdVideoExport(explicitPkg = null) {
+    if (activeVideoAbortController) {
+      showBanner(els.actionFeedback, '已有高清视频正在导出中，请等待完成或先取消。', 'warning');
+      return;
+    }
+
+    let pkg;
+    try {
+      pkg = await resolveReplayPackageForExport(explicitPkg);
+    } catch (err) {
+      if (els.replayDialog?.open) {
+        showBanner(els.replayDialogStatus, err.message, 'warning');
+      } else {
+        showBanner(els.actionFeedback, err.message, 'warning');
+      }
+      return;
+    }
+
+    const qualityId = els.exportVideoQuality?.value === '1440p' ? '1440p' : '1080p';
+    const includeAudio = els.exportVideoAudio ? Boolean(els.exportVideoAudio.checked) : true;
+    const preset = VIDEO_QUALITY_PRESETS[qualityId] || VIDEO_QUALITY_PRESETS['1080p'];
+
+    if (els.videoExportProgress) {
+      els.videoExportProgress.value = 0;
+    }
+    setTextIfChanged(els.videoExportMeta, `${preset.width}×${preset.height} · ${preset.fps}fps`);
+    setTextIfChanged(els.videoExportStatus, '正在准备高清画布与编码器...');
+    showBanner(els.videoExportFeedback, '');
+    setHiddenIfChanged(els.cancelVideoExportBtn, false);
+    setHiddenIfChanged(els.closeVideoExportBtn, true);
+
+    if (els.replayDialog?.open) {
+      els.replayDialog.close();
+    }
+    openModalDialog(els.videoExportDialog);
+
+    const controller = new AbortController();
+    activeVideoAbortController = controller;
+
+    try {
+      const exported = await exportReplayToHdVideo(pkg, {
+        quality: qualityId,
+        includeAudio,
+        brainOverlay: viewOpts.brainOverlay,
+        nameOnly: viewOpts.nameOnly,
+        previewCanvas: els.videoExportPreview,
+        signal: controller.signal,
+        onProgress(info) {
+          if (els.videoExportProgress) {
+            els.videoExportProgress.value = Math.max(0, Math.min(100, info.percent || 0));
+          }
+          if (info.codecLabel) {
+            setTextIfChanged(els.videoExportMeta, `${preset.width}×${preset.height} · ${preset.fps}fps · ${info.codecLabel}`);
+          }
+          setTextIfChanged(
+            els.videoExportStatus,
+            `${info.phaseLabel} ${info.percent}% (${formatClock(info.currentSec)} / ${formatClock(info.totalSec)})`
+          );
+        },
+      });
+
+      triggerBlobDownload(exported.blob, exported.filename);
+      setTextIfChanged(
+        els.videoExportStatus,
+        `导出完成 · ${exported.width}×${exported.height} ${exported.fps}fps · ${formatBytes(exported.sizeBytes)}`
+      );
+      showBanner(
+        els.videoExportFeedback,
+        `已自动下载高清录像：${exported.filename}（${exported.codecLabel}，${formatBytes(exported.sizeBytes)}）`,
+        'success'
+      );
+    } catch (err) {
+      if (err?.name === 'AbortError') {
+        setTextIfChanged(els.videoExportStatus, '已取消导出');
+        showBanner(els.videoExportFeedback, '已取消本次高清视频导出。', 'warning');
+      } else {
+        setTextIfChanged(els.videoExportStatus, '导出失败');
+        showBanner(els.videoExportFeedback, `高清视频导出失败：${err?.message || err}`, 'danger');
+      }
+    } finally {
+      activeVideoAbortController = null;
+      setHiddenIfChanged(els.cancelVideoExportBtn, true);
+      setHiddenIfChanged(els.closeVideoExportBtn, false);
+    }
+  }
 
   async function exportCurrentOrLatestReplay() {
     if (state.activeReplay) {
@@ -2313,6 +2456,9 @@ function initArenaPage() {
 
   els.exportReplayBtn?.addEventListener('click', () => void exportCurrentOrLatestReplay());
   els.replayBarExportBtn?.addEventListener('click', () => void exportCurrentOrLatestReplay());
+  els.exportVideoBtn?.addEventListener('click', () => void startHdVideoExport());
+  els.replayBarExportVideoBtn?.addEventListener('click', () => void startHdVideoExport());
+  els.aftermathExportVideoBtn?.addEventListener('click', () => void startHdVideoExport());
 
   els.importReplayFile?.addEventListener('change', async () => {
     const file = els.importReplayFile.files?.[0];

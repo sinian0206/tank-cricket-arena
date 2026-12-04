@@ -15,6 +15,14 @@ import {
   formatTankDisplayLabel,
 } from '../src/web/public/tactical-renderer.js';
 import { initTabs } from '../src/web/public/tabs-utils.js';
+import {
+  END_CARD_SECONDS,
+  VIDEO_QUALITY_PRESETS,
+  selectBestVideoMimeType,
+  buildVideoFilename,
+  computeReplayDurationSec,
+  formatBytes,
+} from '../src/web/public/video-exporter.js';
 import { createArenaServer } from '../src/server/main.js';
 
 /**
@@ -555,6 +563,10 @@ describe('audio-synth.js zero-asset procedural Web Audio synth', () => {
 
     // With mocked AudioContext
     const createdOscFrequencies = [];
+    let speakerConnections = 0;
+    let streamDestConnections = 0;
+    let keepAliveStarted = 0;
+    let keepAliveStopped = 0;
     class MockAudioParam {
       constructor(initial = 0) {
         this.value = initial;
@@ -578,7 +590,7 @@ describe('audio-synth.js zero-asset procedural Web Audio synth', () => {
         this.state = 'suspended';
         this.currentTime = 0;
         this.sampleRate = 44100;
-        this.destination = {};
+        this.destination = { kind: 'speaker' };
       }
       async resume() {
         this.state = 'running';
@@ -597,7 +609,31 @@ describe('audio-synth.js zero-asset procedural Web Audio synth', () => {
         };
       }
       createGain() {
-        return { gain: new MockAudioParam(1), connect() {} };
+        return {
+          gain: new MockAudioParam(1),
+          connect(dest) {
+            if (dest?.kind === 'speaker') speakerConnections += 1;
+            if (dest?.kind === 'mediaStreamDest') streamDestConnections += 1;
+          },
+        };
+      }
+      createMediaStreamDestination() {
+        return {
+          kind: 'mediaStreamDest',
+          stream: { id: 'mock-captured-audio-stream', getAudioTracks: () => [{ kind: 'audio', stop() {} }] },
+        };
+      }
+      createConstantSource() {
+        return {
+          offset: new MockAudioParam(0),
+          connect() {},
+          start() {
+            keepAliveStarted += 1;
+          },
+          stop() {
+            keepAliveStopped += 1;
+          },
+        };
       }
       createBuffer(channels, length) {
         return { getChannelData: () => new Float32Array(length) };
@@ -669,9 +705,85 @@ describe('audio-synth.js zero-asset procedural Web Audio synth', () => {
       assert.ok(createdOscFrequencies.length >= 16);
       synth.dispose();
       synth2.dispose();
+
+      // Silent MediaStream capture mode for offline HD video recording
+      const prevSpeakers = speakerConnections;
+      const captureSynth = createAudioSynth({ initialMuted: false, captureStream: true });
+      await captureSynth.resume();
+      const capturedStream = captureSynth.getAudioStream();
+      assert.equal(capturedStream?.id, 'mock-captured-audio-stream');
+      assert.equal(speakerConnections, prevSpeakers, 'captureStream mode must not connect audio to speakers');
+      assert.equal(streamDestConnections, 1, 'captureStream mode must route masterGain to MediaStreamDestination');
+      assert.equal(keepAliveStarted, 1, 'captureStream mode must start silent keep-alive source');
+      captureSynth.dispose();
+      assert.equal(keepAliveStopped, 1, 'dispose() must stop silent keep-alive source');
     } finally {
       globalThis.AudioContext = prevAudioCtx;
     }
+  });
+});
+
+describe('video-exporter.js HD presets, MIME negotiation, and replay duration helpers', () => {
+  it('defines 1080p and 2K (1440p) 60fps high-bitrate presets', () => {
+    assert.equal(VIDEO_QUALITY_PRESETS['1080p'].width, 1920);
+    assert.equal(VIDEO_QUALITY_PRESETS['1080p'].height, 1080);
+    assert.equal(VIDEO_QUALITY_PRESETS['1080p'].fps, 60);
+    assert.ok(VIDEO_QUALITY_PRESETS['1080p'].videoBitsPerSecond >= 10_000_000);
+
+    assert.equal(VIDEO_QUALITY_PRESETS['1440p'].width, 2560);
+    assert.equal(VIDEO_QUALITY_PRESETS['1440p'].height, 1440);
+    assert.equal(VIDEO_QUALITY_PRESETS['1440p'].fps, 60);
+    assert.ok(VIDEO_QUALITY_PRESETS['1440p'].videoBitsPerSecond > VIDEO_QUALITY_PRESETS['1080p'].videoBitsPerSecond);
+  });
+
+  it('negotiates MP4 H.264 first and falls back cleanly to WebM VP9/VP8 or video-only', () => {
+    const mp4Pick = selectBestVideoMimeType({
+      hasAudio: true,
+      isTypeSupported: (mime) => mime.startsWith('video/mp4;codecs=avc1.640028'),
+    });
+    assert.equal(mp4Pick?.extension, 'mp4');
+    assert.match(mp4Pick?.codecLabel || '', /MP4/);
+
+    const webmPick = selectBestVideoMimeType({
+      hasAudio: true,
+      isTypeSupported: (mime) => mime === 'video/webm;codecs=vp9,opus',
+    });
+    assert.equal(webmPick?.extension, 'webm');
+    assert.equal(webmPick?.mimeType, 'video/webm;codecs=vp9,opus');
+
+    const videoOnlyPick = selectBestVideoMimeType({
+      hasAudio: false,
+      isTypeSupported: (mime) => mime === 'video/webm;codecs=vp8',
+    });
+    assert.equal(videoOnlyPick?.extension, 'webm');
+    assert.equal(videoOnlyPick?.mimeType, 'video/webm;codecs=vp8');
+
+    const nonePick = selectBestVideoMimeType({
+      hasAudio: true,
+      isTypeSupported: () => false,
+    });
+    assert.equal(nonePick, null);
+  });
+
+  it('formats filenames, replay durations, and byte sizes deterministically', () => {
+    assert.equal(
+      buildVideoFilename({ id: 'bout_42/final!test' }, '1080p', 'mp4'),
+      'tank-cricket-1080p60-bout_42-final-test.mp4'
+    );
+    assert.equal(
+      buildVideoFilename({ id: 'match-7' }, '1440p', 'webm'),
+      'tank-cricket-2K60-match-7.webm'
+    );
+
+    const dur = computeReplayDurationSec({
+      frames: [{ tick: 0 }, { tick: 60 }, { tick: 360 }],
+    });
+    assert.equal(dur.combatSec, 6);
+    assert.equal(dur.totalSec, 6 + END_CARD_SECONDS);
+    assert.equal(computeReplayDurationSec({ frames: [] }).totalSec, 0);
+
+    assert.equal(formatBytes(512 * 1024), '512 KB');
+    assert.equal(formatBytes(12.5 * 1024 * 1024), '12.5 MB');
   });
 });
 
@@ -700,6 +812,7 @@ describe('HTTP static assets, offline constraints, HTML & CSS guards', () => {
         '/shared/bot-benchmark.js',
         '/arena-view.js',
         '/audio-synth.js',
+        '/video-exporter.js',
         '/input-guards.js',
         '/dialog-utils.js',
       ];
@@ -857,7 +970,32 @@ describe('HTTP static assets, offline constraints, HTML & CSS guards', () => {
       assert.match(arenaHtml, /id="panel-killfeed"[^>]*hidden/i);
       assert.match(arenaHtml, /id="settings-dialog"/);
       assert.match(arenaHtml, /id="replay-dialog"/);
+      assert.match(arenaHtml, /id="video-export-dialog"/);
       assert.match(arenaHtml, /id="awards-dialog"/);
+      assert.match(arenaHtml, /id="aftermath-export-video-btn"/);
+      assert.match(arenaHtml, /id="replay-bar-export-video-btn"/);
+      assert.match(arenaHtml, /id="export-video-btn"/);
+      assert.match(arenaHtml, /id="export-video-quality"/);
+      assert.match(arenaHtml, /id="export-video-audio"/);
+      assert.match(
+        arenaHtml,
+        /<dialog\b[^>]*id="video-export-dialog"[^>]*closedby="any"[^>]*aria-labelledby="video-export-title"/i,
+        'arena.html #video-export-dialog must use closedby="any" and aria-labelledby="video-export-title"'
+      );
+      assert.match(arenaHtml, /<label\b[^>]*for="video-export-progress"/i, 'arena.html missing <label for="video-export-progress">');
+      assert.match(
+        arenaHtml,
+        /<progress\b[^>]*id="video-export-progress"[^>]*max="100"[^>]*><\/progress>/i,
+        'arena.html <progress id="video-export-progress"> must be empty inside'
+      );
+      const videoProgressMatch = arenaHtml.match(/<progress\b[^>]*id="video-export-progress"[^>]*>/i);
+      assert.ok(videoProgressMatch, 'arena.html missing <progress id="video-export-progress">');
+      assert.doesNotMatch(videoProgressMatch[0], /\btabindex=/i, '<progress id="video-export-progress"> must never carry tabindex');
+      assert.match(
+        arenaHtml,
+        /<span\b[^>]*id="video-export-status"[^>]*role="status"[^>]*aria-live="polite"/i,
+        'arena.html missing live status region #video-export-status'
+      );
       assert.match(arenaHtml, /<span class="param-unit">/);
       assert.match(arenaHtml, /<fieldset\b[\s\S]*<legend>赛制模式<\/legend>/);
       assert.match(arenaHtml, /<fieldset\b[\s\S]*<legend>迷宫规模<\/legend>/);
@@ -896,6 +1034,9 @@ describe('HTTP static assets, offline constraints, HTML & CSS guards', () => {
       // Verify every getElementById in arena-view.js exists in arena.html
       const arenaViewJs = bodies.get('/arena-view.js');
       assert.doesNotMatch(arenaViewJs, /['"]node:/, 'arena-view.js must not import node:* modules');
+      const videoExporterJs = bodies.get('/video-exporter.js');
+      assert.doesNotMatch(videoExporterJs, /['"]node:/, 'video-exporter.js must not import node:* modules');
+      assert.doesNotMatch(videoExporterJs, /https?:\/\//i, 'video-exporter.js must contain zero external URLs');
       for (const modeKey of allSevenModes) {
         assert.match(arenaViewJs, new RegExp(`\\b${modeKey}\\s*:`), `arena-view.js MODE_LABELS missing ${modeKey}`);
       }
@@ -953,6 +1094,8 @@ describe('HTTP static assets, offline constraints, HTML & CSS guards', () => {
       );
       assert.match(workbenchCss, /progress::-webkit-progress-value/);
       assert.match(workbenchCss, /progress::-moz-progress-bar/);
+      assert.match(arenaCss, /\.video-export-progress::-webkit-progress-value/);
+      assert.match(arenaCss, /\.video-export-progress::-moz-progress-bar/);
 
       // Ensure -webkit- and -moz- pseudo-elements/selectors are never grouped in the same CSS rule
       const strippedCss = combinedCss.replace(/\/\*[\s\S]*?\*\//g, '');

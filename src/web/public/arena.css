@@ -1542,7 +1542,84 @@ body.dock-collapsed .arena-dock {
 .replay-item-actions {
   display: flex;
   align-items: center;
-  gap: 0.45rem;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+/* HD Video Export Controls & Accessible Native <progress> Bar */
+.video-export-options-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  padding: 0.45rem 0.62rem;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-subtle);
+  background-color: var(--bg-surface-2);
+}
+
+#video-export-dialog {
+  width: min(680px, calc(100vw - 2rem));
+}
+
+.video-export-dialog-body {
+  gap: 0.72rem;
+}
+
+.video-preview-shell {
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  border-radius: var(--radius-md);
+  overflow: hidden;
+  border: 1px solid var(--border-subtle);
+  background-color: #090d16;
+}
+
+.video-export-preview {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.video-progress-group {
+  display: flex;
+  flex-direction: column;
+  gap: 0.36rem;
+}
+
+.video-progress-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.video-export-progress {
+  appearance: none;
+  -webkit-appearance: none;
+  width: 100%;
+  height: 0.64rem;
+  border: 0 solid;
+  border-radius: 999px;
+  overflow: clip;
+  background-color: var(--bg-elevated);
+}
+
+.video-export-progress::-webkit-progress-bar {
+  background: transparent;
+}
+
+.video-export-progress::-webkit-progress-value {
+  background-color: var(--accent-color);
+  border-radius: 999px;
+  transition: inline-size 160ms ease-out;
+}
+
+.video-export-progress::-moz-progress-bar {
+  background-color: var(--accent-color);
+  border-radius: 999px;
 }
 
 .file-upload-btn:focus-within {

@@ -31,10 +31,12 @@ const MIN_THROTTLE_MS = 28;
  *   dispose: () => void,
  * }}
  */
-export function createAudioSynth({ initialMuted = false } = {}) {
+export function createAudioSynth({ initialMuted = false, captureStream = false } = {}) {
   let ctx = null;
   let masterGain = null;
   let compressor = null;
+  let streamDest = null;
+  let silentKeepAlive = null;
   let noiseBuffer = null;
   let muted = Boolean(initialMuted);
   let disposed = false;
@@ -63,9 +65,31 @@ export function createAudioSynth({ initialMuted = false } = {}) {
     masterGain.gain.setValueAtTime(muted ? 0 : 0.72, ctx.currentTime);
 
     compressor.connect(masterGain);
-    masterGain.connect(ctx.destination);
+    if (captureStream && typeof ctx.createMediaStreamDestination === 'function') {
+      streamDest = ctx.createMediaStreamDestination();
+      masterGain.connect(streamDest);
+      // Feed continuous digital silence so Chromium MediaRecorder never stalls during quiet periods.
+      if (typeof ctx.createConstantSource === 'function') {
+        try {
+          silentKeepAlive = ctx.createConstantSource();
+          silentKeepAlive.offset.setValueAtTime(0, ctx.currentTime);
+          silentKeepAlive.connect(masterGain);
+          silentKeepAlive.start();
+        } catch {
+          silentKeepAlive = null;
+        }
+      }
+    } else {
+      masterGain.connect(ctx.destination);
+    }
     noiseBuffer = buildNoiseBuffer(ctx);
     return ctx;
+  }
+
+  function getAudioStream() {
+    const audioCtx = ensureContext();
+    if (!audioCtx || !streamDest) return null;
+    return streamDest.stream || null;
   }
 
   function buildNoiseBuffer(audioCtx) {
@@ -300,12 +324,21 @@ export function createAudioSynth({ initialMuted = false } = {}) {
 
   function dispose() {
     disposed = true;
+    if (silentKeepAlive) {
+      try {
+        silentKeepAlive.stop();
+      } catch {
+        // Ignore already-stopped keep-alive node.
+      }
+      silentKeepAlive = null;
+    }
     if (ctx && typeof ctx.close === 'function') {
       void ctx.close().catch(() => {});
     }
     ctx = null;
     masterGain = null;
     compressor = null;
+    streamDest = null;
     noiseBuffer = null;
   }
 
@@ -313,6 +346,7 @@ export function createAudioSynth({ initialMuted = false } = {}) {
     resume,
     setMuted,
     isMuted,
+    getAudioStream,
     playShoot,
     playBounce,
     playShieldBreak,

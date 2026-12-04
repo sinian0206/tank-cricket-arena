@@ -1058,17 +1058,41 @@ export function createTacticalRenderer(canvasEl, options = {}) {
   const maxDpr = Number.isFinite(options.maxDpr) ? Math.max(1, options.maxDpr) : 2;
   const padding = Number.isFinite(options.padding) ? Math.max(2, options.padding) : 8;
   const onEvents = typeof options.onEvents === 'function' ? options.onEvents : null;
+  const fixedViewport =
+    options.fixedViewport &&
+    Number(options.fixedViewport.width) > 0 &&
+    Number(options.fixedViewport.height) > 0
+      ? {
+          width: Math.round(Number(options.fixedViewport.width)),
+          height: Math.round(Number(options.fixedViewport.height)),
+          dpr: Number.isFinite(Number(options.fixedViewport.dpr))
+            ? Math.max(1, Number(options.fixedViewport.dpr))
+            : 1,
+        }
+      : null;
 
   const ctx = canvasEl?.getContext?.('2d', { alpha: false }) || null;
 
   // Cached logical/DPR viewport dimensions (updated via ResizeObserver / window resize, zero per-frame layout reads)
-  let logicalW = Math.max(1, Number(canvasEl?.clientWidth) || Number(canvasEl?.width) || 960);
-  let logicalH = Math.max(1, Number(canvasEl?.clientHeight) || Number(canvasEl?.height) || 600);
-  let cachedDpr = typeof window !== 'undefined' ? Math.min(maxDpr, window.devicePixelRatio || 1) : 1;
+  let logicalW = fixedViewport
+    ? fixedViewport.width
+    : Math.max(1, Number(canvasEl?.clientWidth) || Number(canvasEl?.width) || 960);
+  let logicalH = fixedViewport
+    ? fixedViewport.height
+    : Math.max(1, Number(canvasEl?.clientHeight) || Number(canvasEl?.height) || 600);
+  let cachedDpr = fixedViewport
+    ? fixedViewport.dpr
+    : typeof window !== 'undefined'
+      ? Math.min(maxDpr, window.devicePixelRatio || 1)
+      : 1;
 
   function syncCanvasResolution() {
     if (!canvasEl) return;
-    cachedDpr = typeof window !== 'undefined' ? Math.min(maxDpr, window.devicePixelRatio || 1) : 1;
+    cachedDpr = fixedViewport
+      ? fixedViewport.dpr
+      : typeof window !== 'undefined'
+        ? Math.min(maxDpr, window.devicePixelRatio || 1)
+        : 1;
     const targetW = Math.max(1, Math.round(logicalW * cachedDpr));
     const targetH = Math.max(1, Math.round(logicalH * cachedDpr));
     if (canvasEl.width !== targetW || canvasEl.height !== targetH) {
@@ -1077,7 +1101,7 @@ export function createTacticalRenderer(canvasEl, options = {}) {
     }
   }
 
-  if (canvasEl && typeof canvasEl.getBoundingClientRect === 'function') {
+  if (!fixedViewport && canvasEl && typeof canvasEl.getBoundingClientRect === 'function') {
     const initialRect = canvasEl.getBoundingClientRect();
     if (initialRect.width > 0 && initialRect.height > 0) {
       logicalW = initialRect.width;
@@ -1087,7 +1111,7 @@ export function createTacticalRenderer(canvasEl, options = {}) {
   syncCanvasResolution();
 
   let resizeObserver = null;
-  if (canvasEl && typeof ResizeObserver !== 'undefined') {
+  if (!fixedViewport && canvasEl && typeof ResizeObserver !== 'undefined') {
     resizeObserver = new ResizeObserver((entries) => {
       for (let i = 0; i < entries.length; i += 1) {
         const rect = entries[i].contentRect;
@@ -1102,6 +1126,7 @@ export function createTacticalRenderer(canvasEl, options = {}) {
   }
 
   const onWindowResize = () => {
+    if (fixedViewport) return;
     if (canvasEl && typeof canvasEl.getBoundingClientRect === 'function') {
       const rect = canvasEl.getBoundingClientRect();
       if (rect.width > 0 && rect.height > 0) {
@@ -1111,7 +1136,7 @@ export function createTacticalRenderer(canvasEl, options = {}) {
     }
     syncCanvasResolution();
   };
-  if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+  if (!fixedViewport && typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
     window.addEventListener('resize', onWindowResize, { passive: true });
   }
 
@@ -1150,6 +1175,7 @@ export function createTacticalRenderer(canvasEl, options = {}) {
   let mazeCacheTheme = '';
   let mazeCacheMapTheme = '';
   let mazeCacheMapStyle = '';
+  let mazeCacheScale = 0;
 
   // Reusable lookup maps & text/sprite caches
   const prevTanksById = new Map();
@@ -1454,6 +1480,11 @@ export function createTacticalRenderer(canvasEl, options = {}) {
     const theme = detectEffectiveTheme();
     const mapTheme = typeof map.theme === 'string' && map.theme ? map.theme : 'slate';
     const mapStyle = typeof map.style === 'string' && map.style ? map.style : 'classic';
+    const desiredScale = clamp(
+      Math.ceil(Math.max(2, (logicalW * cachedDpr) / Math.max(1, mapW), (logicalH * cachedDpr) / Math.max(1, mapH))),
+      2,
+      4
+    );
 
     if (
       mazeCacheCanvas &&
@@ -1463,12 +1494,13 @@ export function createTacticalRenderer(canvasEl, options = {}) {
       mazeCacheHeight === mapH &&
       mazeCacheTheme === theme &&
       mazeCacheMapTheme === mapTheme &&
-      mazeCacheMapStyle === mapStyle
+      mazeCacheMapStyle === mapStyle &&
+      mazeCacheScale === desiredScale
     ) {
       return mazeCacheCanvas;
     }
 
-    const cacheScale = 2;
+    const cacheScale = desiredScale;
     const surfW = Math.max(1, Math.round(mapW * cacheScale));
     const surfH = Math.max(1, Math.round(mapH * cacheScale));
     if (!mazeCacheCanvas || mazeCacheCanvas.width !== surfW || mazeCacheCanvas.height !== surfH) {
@@ -1771,6 +1803,7 @@ export function createTacticalRenderer(canvasEl, options = {}) {
     mazeCacheTheme = theme;
     mazeCacheMapTheme = mapTheme;
     mazeCacheMapStyle = mapStyle;
+    mazeCacheScale = cacheScale;
     return mazeCacheCanvas;
   }
 

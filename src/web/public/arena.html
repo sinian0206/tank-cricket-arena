@@ -108,7 +108,8 @@
                 </label>
               </div>
             </fieldset>
-            <button type="button" id="replay-bar-export-btn" class="btn btn-secondary btn-sm">导出当前回放 (.json)</button>
+            <button type="button" id="replay-bar-export-video-btn" class="btn btn-primary btn-sm">导出高清视频</button>
+            <button type="button" id="replay-bar-export-btn" class="btn btn-secondary btn-sm">导出回放 (.json)</button>
             <button type="button" id="replay-exit-btn" class="btn btn-danger btn-sm">退出回放返回直播</button>
           </div>
         </div>
@@ -121,6 +122,7 @@
               <p id="aftermath-winner-line" class="card-subtitle">胜者揭晓中...</p>
             </div>
             <div class="header-actions">
+              <button type="button" id="aftermath-export-video-btn" class="btn btn-primary btn-sm">导出本局高清视频</button>
               <button type="button" id="aftermath-modal-btn" class="btn btn-secondary btn-sm">全屏展示封神榜</button>
               <button type="button" id="aftermath-dismiss-btn" class="btn btn-secondary btn-sm">收起</button>
             </div>
@@ -519,13 +521,27 @@
     <div class="dialog-body">
       <div class="toolbar-row">
         <div class="toolbar-group">
-          <button type="button" id="export-replay-btn" class="btn btn-primary btn-sm">导出当前回放 (.json)</button>
+          <button type="button" id="export-video-btn" class="btn btn-primary btn-sm">导出整局高清视频</button>
+          <button type="button" id="export-replay-btn" class="btn btn-secondary btn-sm">导出回放 (.json)</button>
           <label for="import-replay-file" class="btn btn-secondary btn-sm file-upload-btn">
             导入本地回放 (.json)
             <input id="import-replay-file" type="file" accept=".json,application/json" class="sr-only">
           </label>
         </div>
-        <button type="button" id="refresh-replays-btn" class="btn btn-secondary btn-sm">刷新服务器列表</button>
+        <button type="button" id="refresh-replays-btn" class="btn btn-secondary btn-sm">刷新列表</button>
+      </div>
+      <div class="video-export-options-bar">
+        <label class="rail-select-wrap" for="export-video-quality">
+          <span class="rail-label">视频清晰度</span>
+          <select id="export-video-quality" name="videoQuality" class="rail-select">
+            <option value="1080p" selected>1080p 高清 (1920×1080 · 60fps)</option>
+            <option value="1440p">2K 超清 (2560×1440 · 60fps)</option>
+          </select>
+        </label>
+        <label class="check-option toggle-pill" for="export-video-audio">
+          <input type="checkbox" id="export-video-audio" name="videoIncludeAudio" checked>
+          <span>同步录制战斗音效</span>
+        </label>
       </div>
       <div id="replay-dialog-status" class="status-banner" hidden aria-live="polite"></div>
       <div id="replay-history-list" class="replay-history-list">
@@ -534,6 +550,31 @@
     </div>
     <div class="dialog-footer">
       <button type="button" class="btn btn-secondary" data-dialog-close>关闭</button>
+    </div>
+  </dialog>
+
+  <!-- HD Video Export Progress Modal -->
+  <dialog id="video-export-dialog" closedby="any" aria-labelledby="video-export-title">
+    <div class="dialog-header">
+      <h2 id="video-export-title" class="dialog-title">导出整局高清视频</h2>
+      <span id="video-export-meta" class="badge badge-accent mono-num">1920×1080 · 60fps</span>
+    </div>
+    <div class="dialog-body video-export-dialog-body">
+      <div class="video-preview-shell">
+        <canvas id="video-export-preview" class="video-export-preview" width="640" height="360" aria-label="高清视频编码实时预览"></canvas>
+      </div>
+      <div class="video-progress-group">
+        <div class="video-progress-head">
+          <label for="video-export-progress" class="field-label">渲染与编码进度</label>
+          <span id="video-export-status" class="mono-num muted-text" role="status" aria-live="polite">准备就绪...</span>
+        </div>
+        <progress id="video-export-progress" class="video-export-progress" max="100" value="0"></progress>
+      </div>
+      <div id="video-export-feedback" class="status-banner" hidden aria-live="polite"></div>
+    </div>
+    <div class="dialog-footer">
+      <button type="button" id="cancel-video-export-btn" class="btn btn-danger btn-sm">取消导出</button>
+      <button type="button" id="close-video-export-btn" class="btn btn-primary btn-sm" data-dialog-close hidden>完成关闭</button>
     </div>
   </dialog>
 
