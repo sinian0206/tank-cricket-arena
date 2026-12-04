@@ -4,6 +4,11 @@
  */
 
 import { createRng } from './prng.js';
+import {
+  resolveChassisStyle,
+  resolveTreadStyle,
+  normalizeOptionalHexColor,
+} from './factions.js';
 import { generateMaze, pickSpawnPoints } from './maze.js';
 import { createArenaUtils } from './geometry-utils.js';
 
@@ -22,6 +27,7 @@ export const DEFAULT_SIM_CONFIG = {
   tankSpeed: 135,
   reverseSpeed: 95,
   turnSpeed: 3.8,
+  turretTurnSpeed: 5.4,
   maxAmmo: 5,
   fireCooldownTicks: 16,
   bulletSpeed: 235,
@@ -35,14 +41,27 @@ export const DEFAULT_SIM_CONFIG = {
   mazeScale: 'standard',
 };
 
-const CRATE_KINDS = ['SHIELD', 'SCATTER', 'LASER', 'MINE', 'OVERDRIVE', 'HOMING', 'EMP'];
+export const CRATE_KINDS = Object.freeze([
+  'SHIELD',
+  'SCATTER',
+  'LASER',
+  'OVERDRIVE',
+  'HOMING',
+  'EMP',
+  'AMMO_BOX',
+  'CLOAK',
+  'SHOCKWAVE',
+  'BREACHER',
+]);
 const LASER_SPEED_MULTIPLIER = 2.1;
 const LASER_BOUNCES = 4;
+const LASER_CHARGE_TICKS = 15;
+const LASER_COOLDOWN_TICKS = 30;
+const LASER_MAX_RANGE = null;
+const LASER_CAST_MAX_DIST = 1e7;
+const LASER_HIT_RADIUS = 2.0;
 const LASER_BEAM_TTL_TICKS = 28;
 const SCATTER_SPREAD_RAD = 0.18;
-const MINE_ARM_TICKS = 45;
-const MINE_TRIGGER_RADIUS = 26;
-const MINE_VISIBLE_RADIUS = 95;
 const OVERDRIVE_TICKS = 300;
 const OVERDRIVE_SPEED_MULTIPLIER = 1.45;
 const OVERDRIVE_TURN_MULTIPLIER = 1.35;
@@ -54,6 +73,15 @@ const HOMING_RADIUS = 4.5;
 const EMP_RADIUS = 165;
 const EMP_JAM_TICKS = 45;
 const EMP_PULSE_TTL_TICKS = 22;
+const AMMO_BOOST_TICKS = 300;
+const CLOAK_TICKS = 270;
+const CLOAK_REVEAL_RADIUS = 115;
+const SHOCKWAVE_RADIUS = 155;
+const SHOCKWAVE_PUSH_SPEED = 42;
+const BREACHER_SPEED = 440;
+const BREACHER_RADIUS = 5.5;
+const BREACHER_MAX_BOUNCES = 1;
+const BREACHER_BLAST_RADIUS = 46;
 
 function clamp(v, min, max) {
   if (v < min) return min;
@@ -171,11 +199,28 @@ export function computeAdaptiveMazeDims(combatantCount, mazeScale = 'standard') 
  */
 export function sanitizeTankAction(raw) {
   if (!raw || typeof raw !== 'object') {
-    return { throttle: 0, turn: 0, shoot: false, taunt: '', debugDraw: [] };
+    return {
+      throttle: 0,
+      turn: 0,
+      turretTurn: null,
+      aimAngle: null,
+      shoot: false,
+      taunt: '',
+      debugDraw: [],
+    };
   }
 
   const throttle = Number.isFinite(raw.throttle) ? clamp(raw.throttle, -1, 1) : 0;
   const turn = Number.isFinite(raw.turn) ? clamp(raw.turn, -1, 1) : 0;
+  const turretTurn =
+    raw.turretTurn !== undefined && raw.turretTurn !== null && Number.isFinite(Number(raw.turretTurn))
+      ? clamp(Number(raw.turretTurn), -1, 1)
+      : null;
+  const rawAim = raw.aimAngle !== undefined ? raw.aimAngle : raw.turretAngle;
+  const aimAngle =
+    rawAim !== undefined && rawAim !== null && Number.isFinite(Number(rawAim))
+      ? ARENA_UTILS.normalizeAngle(Number(rawAim))
+      : null;
   const shoot = Boolean(raw.shoot);
   const taunt =
     typeof raw.taunt === 'string'
@@ -214,7 +259,7 @@ export function sanitizeTankAction(raw) {
     }
   }
 
-  return { throttle, turn, shoot, taunt, debugDraw };
+  return { throttle, turn, turretTurn, aimAngle, shoot, taunt, debugDraw };
 }
 
 function mergeConfig(userConfig) {
@@ -228,6 +273,7 @@ function mergeConfig(userConfig) {
   merged.tankSpeed = Math.max(10, Number(merged.tankSpeed) || 135);
   merged.reverseSpeed = Math.max(10, Number(merged.reverseSpeed) || 95);
   merged.turnSpeed = Math.max(0.5, Number(merged.turnSpeed) || 3.8);
+  merged.turretTurnSpeed = Math.max(0.5, Number(merged.turretTurnSpeed) || 5.4);
   merged.maxAmmo = clamp(Math.floor(Number(merged.maxAmmo) || 5), 1, 15);
   merged.fireCooldownTicks = Math.max(1, Math.floor(Number(merged.fireCooldownTicks) || 16));
   merged.bulletSpeed = Math.max(20, Number(merged.bulletSpeed) || 235);
@@ -281,10 +327,11 @@ function mergeConfig(userConfig) {
  *   selfHitGraceTicks: number,
  *   laserSpeedMultiplier: number,
  *   laserBounces: number,
+ *   laserChargeTicks: number,
+ *   laserCooldownTicks: number,
+ *   laserMaxRange: number | null,
+ *   laserHitRadius: number,
  *   scatterSpreadRad: number,
- *   mineArmTicks: number,
- *   mineTriggerRadius: number,
- *   mineVisibleRadius: number,
  *   overdriveTicks: number,
  *   overdriveSpeedMultiplier: number,
  *   empRadius: number,
@@ -318,6 +365,7 @@ export function buildPublicRules(cfg = DEFAULT_SIM_CONFIG) {
     tankSpeed: merged.tankSpeed,
     reverseSpeed: merged.reverseSpeed,
     turnSpeed: merged.turnSpeed,
+    turretTurnSpeed: merged.turretTurnSpeed,
     maxAmmo: merged.maxAmmo,
     fireCooldownTicks: merged.fireCooldownTicks,
     bulletSpeed: merged.bulletSpeed,
@@ -327,14 +375,21 @@ export function buildPublicRules(cfg = DEFAULT_SIM_CONFIG) {
     selfHitGraceTicks: merged.selfHitGraceTicks,
     laserSpeedMultiplier: LASER_SPEED_MULTIPLIER,
     laserBounces: LASER_BOUNCES,
+    laserChargeTicks: LASER_CHARGE_TICKS,
+    laserCooldownTicks: LASER_COOLDOWN_TICKS,
+    laserMaxRange: LASER_MAX_RANGE,
+    laserHitRadius: LASER_HIT_RADIUS,
     scatterSpreadRad: SCATTER_SPREAD_RAD,
-    mineArmTicks: MINE_ARM_TICKS,
-    mineTriggerRadius: MINE_TRIGGER_RADIUS,
-    mineVisibleRadius: MINE_VISIBLE_RADIUS,
     overdriveTicks: OVERDRIVE_TICKS,
     overdriveSpeedMultiplier: OVERDRIVE_SPEED_MULTIPLIER,
     empRadius: EMP_RADIUS,
     homingTurnRate: HOMING_TURN_RATE,
+    ammoBoostTicks: AMMO_BOOST_TICKS,
+    cloakTicks: CLOAK_TICKS,
+    cloakRevealRadius: CLOAK_REVEAL_RADIUS,
+    shockwaveRadius: SHOCKWAVE_RADIUS,
+    breacherSpeed: BREACHER_SPEED,
+    breacherBlastRadius: BREACHER_BLAST_RADIUS,
     warmupTicks,
     totalTicks,
     suddenDeathStartTick,
@@ -412,7 +467,7 @@ export function createBoutSimulation(config, combatants, seed = 1) {
     walls: frozenWalls,
   });
 
-  // Pre-build wall AABBs and axis-sorted wall partitions once per bout for fast collision/raycast.
+  // Pre-build wall AABBs and axis-sorted wall partitions once per bout for zero-GC fast raycasts.
   const wallBounds = [];
   const hWalls = [];
   const vWalls = [];
@@ -557,6 +612,11 @@ export function createBoutSimulation(config, combatants, seed = 1) {
       name,
       color: c.color || '#38bdf8',
       accentColor: c.accentColor || '#bae6fd',
+      chassisStyle: resolveChassisStyle(c.chassisStyle, seed, idx),
+      treadStyle: resolveTreadStyle(c.treadStyle, seed, idx),
+      barrelColor: normalizeOptionalHexColor(c.barrelColor),
+      bulletColor: normalizeOptionalHexColor(c.bulletColor),
+      treadColor: normalizeOptionalHexColor(c.treadColor),
       introTaunt: intro,
       killTaunt,
       team,
@@ -565,6 +625,7 @@ export function createBoutSimulation(config, combatants, seed = 1) {
       vx: 0,
       vy: 0,
       angle: sp.angle,
+      turretAngle: sp.angle,
       radius: cfg.tankRadius,
       alive: true,
       ammo: cfg.maxAmmo,
@@ -574,12 +635,23 @@ export function createBoutSimulation(config, combatants, seed = 1) {
       shieldGraceTicks: 0,
       electricGraceTicks: 0,
       overdriveTicks: 0,
+      cloakTicks: 0,
+      ammoBoostTicks: 0,
       specialWeapon: null,
+      laserCharge: null,
       overheated: false,
       tauntText: warmupTicks > 0 ? intro : '',
       tauntTicks: warmupTicks > 0 && intro ? warmupTicks : 0,
       tauntCooldownTicks: 0,
-      lastAction: { throttle: 0, turn: 0, shoot: false, taunt: '', debugDraw: [] },
+      lastAction: {
+        throttle: 0,
+        turn: 0,
+        turretTurn: null,
+        aimAngle: null,
+        shoot: false,
+        taunt: '',
+        debugDraw: [],
+      },
     };
   });
 
@@ -591,6 +663,7 @@ export function createBoutSimulation(config, combatants, seed = 1) {
   const stepAbsThrottle = new Float64Array(tanks.length);
   const stepExpectedDisp = new Float64Array(tanks.length);
   const stepOverdrive = new Uint8Array(tanks.length);
+  const stepAmmoBoost = new Uint8Array(tanks.length);
 
   let tick = 0;
   let finished = false;
@@ -605,7 +678,7 @@ export function createBoutSimulation(config, combatants, seed = 1) {
 
   const bullets = [];
   const powerups = [];
-  const mines = [];
+  const laserCharges = [];
   const laserBeams = [];
   const empPulses = [];
 
@@ -642,9 +715,11 @@ export function createBoutSimulation(config, combatants, seed = 1) {
   const sdEdgePad = Math.min(20, map.cellSize * 0.25);
   const sdMaxX = Math.max(sdEdgePad, map.width - sdTargetW - sdEdgePad);
   const sdMaxY = Math.max(sdEdgePad, map.height - sdTargetH - sdEdgePad);
+  const sdX = sdEdgePad + sdRng.nextFloat() * Math.max(0, sdMaxX - sdEdgePad);
+  const sdY = sdEdgePad + sdRng.nextFloat() * Math.max(0, sdMaxY - sdEdgePad);
   const suddenDeathTarget = {
-    x: sdEdgePad + sdRng.nextFloat() * Math.max(0, sdMaxX - sdEdgePad),
-    y: sdEdgePad + sdRng.nextFloat() * Math.max(0, sdMaxY - sdEdgePad),
+    x: sdX,
+    y: sdY,
     width: sdTargetW,
     height: sdTargetH,
   };
@@ -938,8 +1013,26 @@ export function createBoutSimulation(config, combatants, seed = 1) {
     events.push({ type: 'taunt', botId: tank.id, text: tank.tauntText });
   }
 
+  function cancelLaserCharge(tank, reason, events) {
+    if (!tank || !tank.laserCharge) return;
+    const charge = tank.laserCharge;
+    tank.laserCharge = null;
+    const idx = laserCharges.indexOf(charge);
+    if (idx !== -1) {
+      laserCharges.splice(idx, 1);
+    }
+    events.push({
+      type: 'laser_cancel',
+      botId: tank.id,
+      reason: reason || 'interrupted',
+      x: tank.x,
+      y: tank.y,
+    });
+  }
+
   function eliminateTank(victim, killerId, { selfKill, bounces, weapon, cause }, events) {
     if (!victim.alive) return;
+    cancelLaserCharge(victim, 'eliminated', events);
     victim.alive = false;
     victim.vx = 0;
     victim.vy = 0;
@@ -1003,8 +1096,107 @@ export function createBoutSimulation(config, combatants, seed = 1) {
     });
   }
 
-  const bulletHitOut = { t: 0, x: 0, y: 0, nx: 0, ny: 0, hasOrtho: false, orthoNx: 0, orthoNy: 0 };
-  const laserHitOut = { t: 0, x: 0, y: 0, nx: 0, ny: 0, hasOrtho: false, orthoNx: 0, orthoNy: 0 };
+  const bulletHitOut = {
+    t: 0,
+    x: 0,
+    y: 0,
+    nx: 0,
+    ny: 0,
+    hasOrtho: false,
+    orthoNx: 0,
+    orthoNy: 0,
+  };
+  const laserHitOut = {
+    t: 0,
+    x: 0,
+    y: 0,
+    nx: 0,
+    ny: 0,
+    hasOrtho: false,
+    orthoNx: 0,
+    orthoNy: 0,
+  };
+
+  function computeEffectiveFireCooldown(
+    baseCd,
+    hasOverdrive,
+    hasAmmoBoost,
+    minOverdrive = OVERDRIVE_MIN_COOLDOWN_TICKS
+  ) {
+    if (!hasOverdrive && !hasAmmoBoost) {
+      return baseCd;
+    }
+    let cd = baseCd;
+    let minCd = minOverdrive;
+    if (hasOverdrive) {
+      cd *= OVERDRIVE_COOLDOWN_MULTIPLIER;
+    }
+    if (hasAmmoBoost) {
+      cd *= 0.5;
+      minCd = Math.min(minCd, 4);
+    }
+    return Math.max(minCd, Math.round(cd));
+  }
+
+  function detonateBreacher(bullet, detX, detY, events) {
+    events.push({
+      type: 'breacher_blast',
+      tankId: bullet.ownerId,
+      botId: bullet.ownerId,
+      x: detX,
+      y: detY,
+      radius: BREACHER_BLAST_RADIUS,
+    });
+    recordPublicEvent({
+      type: 'breacher_blast',
+      tick,
+      botId: bullet.ownerId,
+      x: detX,
+      y: detY,
+      radius: BREACHER_BLAST_RADIUS,
+    });
+
+    // Lethal high-explosive splash to every vulnerable tank within 46px (shields absorb).
+    for (let tIdx = 0; tIdx < tanks.length; tIdx++) {
+      const target = tanks[tIdx];
+      if (!target.alive || target.shieldGraceTicks > 0) continue;
+      if (isSameTeamAlly(bullet.ownerId, target)) continue;
+      if (bullet.ownerId === target.id && bullet.ageTicks < cfg.selfHitGraceTicks) continue;
+      if (Math.hypot(target.x - detX, target.y - detY) <= BREACHER_BLAST_RADIUS) {
+        if (target.shield) {
+          target.shield = false;
+          target.shieldGraceTicks = 10;
+          statsByBot[target.id].shieldBlocks += 1;
+          events.push({
+            type: 'shield_break',
+            botId: target.id,
+            bulletId: bullet.id,
+            x: target.x,
+            y: target.y,
+          });
+          recordPublicEvent({
+            type: 'shield_break',
+            tick,
+            botId: target.id,
+            x: target.x,
+            y: target.y,
+          });
+        } else {
+          eliminateTank(
+            target,
+            bullet.ownerId,
+            {
+              selfKill: bullet.ownerId === target.id,
+              bounces: bullet.bounces,
+              weapon: 'BREACHER',
+              cause: 'bullet',
+            },
+            events
+          );
+        }
+      }
+    }
+  }
 
   function advanceBulletDistance(bullet, totalDist, events) {
     let remaining = totalDist;
@@ -1019,19 +1211,6 @@ export function createBoutSimulation(config, combatants, seed = 1) {
       const travelDist = hasWallHit ? bulletHitOut.t : remaining;
       const endX = hasWallHit ? bulletHitOut.x : bullet.x + dx * travelDist;
       const endY = hasWallHit ? bulletHitOut.y : bullet.y + dy * travelDist;
-
-      // Check armed mine hits along bullet segment.
-      let hitMine = null;
-      let hitMineT = Infinity;
-      for (let mIdx = 0; mIdx < mines.length; mIdx++) {
-        const mine = mines[mIdx];
-        if (!mine.armed) continue;
-        const cp = closestPointOnSegment(mine.x, mine.y, bullet.x, bullet.y, endX, endY);
-        if (cp.dist <= 9 + bullet.radius && cp.t < hitMineT) {
-          hitMineT = cp.t;
-          hitMine = { mine, x: cp.x, y: cp.y };
-        }
-      }
 
       // Check tank hits along bullet segment.
       let hitTank = null;
@@ -1061,17 +1240,17 @@ export function createBoutSimulation(config, combatants, seed = 1) {
         }
       }
 
-      if (hitMine && (!hitTank || hitMineT < hitTankT)) {
-        detonateMine(hitMine.mine, events);
-        refundBulletAmmo(bullet);
-        alive = false;
-        break;
-      }
-
       if (hitTank) {
         const target = hitTank.tank;
         refundBulletAmmo(bullet);
         alive = false;
+        if (bullet.kind === 'BREACHER') {
+          if (bullet.ownerId !== target.id && bullet.nearMissedTankIds.delete(target.id)) {
+            statsByBot[target.id].nearMisses = Math.max(0, statsByBot[target.id].nearMisses - 1);
+          }
+          detonateBreacher(bullet, hitTank.x, hitTank.y, events);
+          break;
+        }
         if (target.shield) {
           target.shield = false;
           target.shieldGraceTicks = 10;
@@ -1117,13 +1296,23 @@ export function createBoutSimulation(config, combatants, seed = 1) {
       }
 
       // Wall bounce reached before hitting any tank.
+      const hitX = bulletHitOut.x;
+      const hitY = bulletHitOut.y;
+
       bullet.bounces += 1;
+
+      if (bullet.kind === 'BREACHER' && bullet.bounces > bullet.maxBounces) {
+        detonateBreacher(bullet, hitX, hitY, events);
+        alive = false;
+        break;
+      }
+
       events.push({
         type: 'wall_bounce',
         bulletId: bullet.id,
         bounces: bullet.bounces,
-        x: bulletHitOut.x,
-        y: bulletHitOut.y,
+        x: hitX,
+        y: hitY,
       });
 
       if (bullet.bounces > bullet.maxBounces) {
@@ -1134,8 +1323,8 @@ export function createBoutSimulation(config, combatants, seed = 1) {
         events.push({
           type: 'bullet_despawn',
           bulletId: bullet.id,
-          x: bulletHitOut.x,
-          y: bulletHitOut.y,
+          x: hitX,
+          y: hitY,
         });
         alive = false;
         break;
@@ -1144,8 +1333,8 @@ export function createBoutSimulation(config, combatants, seed = 1) {
       if (bulletHitOut.hasOrtho) {
         bullet.vx = -bullet.vx;
         bullet.vy = -bullet.vy;
-        bullet.x = bulletHitOut.x + (bulletHitOut.nx + bulletHitOut.orthoNx) * 1e-3;
-        bullet.y = bulletHitOut.y + (bulletHitOut.ny + bulletHitOut.orthoNy) * 1e-3;
+        bullet.x = hitX + (bulletHitOut.nx + bulletHitOut.orthoNx) * 1e-3;
+        bullet.y = hitY + (bulletHitOut.ny + bulletHitOut.orthoNy) * 1e-3;
       } else {
         const dot = dx * bulletHitOut.nx + dy * bulletHitOut.ny;
         const rx = dx - 2 * dot * bulletHitOut.nx;
@@ -1153,8 +1342,8 @@ export function createBoutSimulation(config, combatants, seed = 1) {
         const rLen = Math.hypot(rx, ry) || 1;
         bullet.vx = (rx / rLen) * speed;
         bullet.vy = (ry / rLen) * speed;
-        bullet.x = bulletHitOut.x + bulletHitOut.nx * 1e-3;
-        bullet.y = bulletHitOut.y + bulletHitOut.ny * 1e-3;
+        bullet.x = hitX + bulletHitOut.nx * 1e-3;
+        bullet.y = hitY + bulletHitOut.ny * 1e-3;
       }
 
       bullet.angle = Math.atan2(bullet.vy, bullet.vx);
@@ -1168,7 +1357,8 @@ export function createBoutSimulation(config, combatants, seed = 1) {
     const bullet = {
       id: `b-${nextEntityId++}`,
       ownerId: tank.id,
-      color: tank.accentColor || tank.color,
+      color: tank.bulletColor || tank.accentColor || tank.color,
+      bulletColor: tank.bulletColor || '',
       x: tank.x,
       y: tank.y,
       vx: Math.cos(angle) * speed,
@@ -1191,9 +1381,10 @@ export function createBoutSimulation(config, combatants, seed = 1) {
     }
   }
 
-  function fireLaserBeam(tank, events) {
-    const initDx = Math.cos(tank.angle);
-    const initDy = Math.sin(tank.angle);
+  function beginLaserCharge(tank, events) {
+    const fireAngle = Number.isFinite(tank.turretAngle) ? tank.turretAngle : tank.angle;
+    const initDx = Math.cos(fireAngle);
+    const initDy = Math.sin(fireAngle);
     const muzzleOffset = tank.radius + 2;
     let muzzleX = tank.x + initDx * muzzleOffset;
     let muzzleY = tank.y + initDy * muzzleOffset;
@@ -1204,24 +1395,22 @@ export function createBoutSimulation(config, combatants, seed = 1) {
       muzzleY = tank.y + initDy * safeOffset;
     }
 
-    const maxDist = Math.max(1600, (map.width + map.height) * 1.45);
     let ox = muzzleX;
     let oy = muzzleY;
     let dx = initDx;
     let dy = initDy;
-    let remaining = maxDist;
     const points = [{ x: ox, y: oy }];
     const segments = [];
     let actualBounces = 0;
 
-    for (let segIdx = 0; segIdx <= LASER_BOUNCES && remaining > 1e-4; segIdx++) {
-      const hasHit = findNearestBulletWallHit(ox, oy, dx, dy, remaining, laserHitOut);
+    for (let segIdx = 0; segIdx <= LASER_BOUNCES; segIdx++) {
+      const hasHit = findNearestBulletWallHit(ox, oy, dx, dy, LASER_CAST_MAX_DIST, laserHitOut);
       if (!hasHit) {
-        const ex = ox + dx * remaining;
-        const ey = oy + dy * remaining;
+        const fallbackDist = Math.max(2000, map.width + map.height);
+        const ex = ox + dx * fallbackDist;
+        const ey = oy + dy * fallbackDist;
         segments.push({ x1: ox, y1: oy, x2: ex, y2: ey });
         points.push({ x: ex, y: ey });
-        remaining = 0;
         break;
       }
 
@@ -1229,7 +1418,6 @@ export function createBoutSimulation(config, combatants, seed = 1) {
       const hy = laserHitOut.y;
       segments.push({ x1: ox, y1: oy, x2: hx, y2: hy });
       points.push({ x: hx, y: hy });
-      remaining -= laserHitOut.t;
 
       if (segIdx === LASER_BOUNCES) {
         break;
@@ -1253,11 +1441,69 @@ export function createBoutSimulation(config, combatants, seed = 1) {
       }
     }
 
+    const charge = {
+      id: `lc-${nextEntityId++}`,
+      ownerId: tank.id,
+      color: tank.bulletColor || tank.accentColor || '#e879f9',
+      points,
+      segments,
+      bounces: actualBounces,
+      ticksRemaining: LASER_CHARGE_TICKS,
+      totalChargeTicks: LASER_CHARGE_TICKS,
+    };
+    tank.laserCharge = charge;
+    laserCharges.push(charge);
+
+    events.push({
+      type: 'laser_charge',
+      botId: tank.id,
+      points,
+      bounces: actualBounces,
+      x: muzzleX,
+      y: muzzleY,
+      chargeTicks: LASER_CHARGE_TICKS,
+    });
+    recordPublicEvent({
+      type: 'laser_charge',
+      tick,
+      botId: tank.id,
+      x: tank.x,
+      y: tank.y,
+      ticksRemaining: LASER_CHARGE_TICKS,
+    });
+  }
+
+  function dischargeLaserCharge(charge, events) {
+    const cIdx = laserCharges.indexOf(charge);
+    if (cIdx !== -1) {
+      laserCharges.splice(cIdx, 1);
+    }
+    const tank = tanksById.get(charge.ownerId);
+    if (!tank) return;
+    if (tank.laserCharge === charge) {
+      tank.laserCharge = null;
+    }
+    if (!tank.alive || tank.overheated) return;
+
+    const laserCd = computeEffectiveFireCooldown(
+      LASER_COOLDOWN_TICKS,
+      tank.overdriveTicks > 0,
+      tank.ammoBoostTicks > 0,
+      16
+    );
+    tank.fireCooldown = Math.max(tank.fireCooldown, laserCd);
+    statsByBot[tank.id].shotsFired += 1;
+    if (tank.cloakTicks > 0) tank.cloakTicks = 0;
+
+    const { points, segments, bounces: actualBounces } = charge;
+    const muzzleX = points[0]?.x ?? tank.x;
+    const muzzleY = points[0]?.y ?? tank.y;
+
     const beamId = `l-${nextEntityId++}`;
     laserBeams.push({
       id: beamId,
       ownerId: tank.id,
-      color: tank.accentColor || '#e879f9',
+      color: charge.color || '#e879f9',
       points,
       bounces: actualBounces,
       ttlTicks: LASER_BEAM_TTL_TICKS,
@@ -1282,7 +1528,7 @@ export function createBoutSimulation(config, combatants, seed = 1) {
       y: tank.y,
     });
 
-    // Piercing resolution across every segment s = 0..segments.length - 1.
+    // Piercing resolution across every locked segment s = 0..segments.length - 1.
     const hitTankIds = new Set();
     for (let s = 0; s < segments.length; s++) {
       const seg = segments[s];
@@ -1294,17 +1540,8 @@ export function createBoutSimulation(config, combatants, seed = 1) {
         if (s === 0 && target.id === tank.id) continue;
         if (isSameTeamAlly(tank.id, target)) continue;
         const cp = closestPointOnSegment(target.x, target.y, seg.x1, seg.y1, seg.x2, seg.y2);
-        if (cp.dist <= target.radius + cfg.bulletRadius) {
+        if (cp.dist <= target.radius + LASER_HIT_RADIUS) {
           segHits.push({ kind: 'tank', t: cp.t, target, x: cp.x, y: cp.y });
-        }
-      }
-
-      for (let mIdx = 0; mIdx < mines.length; mIdx++) {
-        const mine = mines[mIdx];
-        if (!mine.armed) continue;
-        const cp = closestPointOnSegment(mine.x, mine.y, seg.x1, seg.y1, seg.x2, seg.y2);
-        if (cp.dist <= 9 + cfg.bulletRadius) {
-          segHits.push({ kind: 'mine', t: cp.t, mine, x: cp.x, y: cp.y });
         }
       }
 
@@ -1314,12 +1551,6 @@ export function createBoutSimulation(config, combatants, seed = 1) {
 
       for (let hIdx = 0; hIdx < segHits.length; hIdx++) {
         const hit = segHits[hIdx];
-        if (hit.kind === 'mine') {
-          if (mines.includes(hit.mine)) {
-            detonateMine(hit.mine, events);
-          }
-          continue;
-        }
         const target = hit.target;
         if (!target.alive || hitTankIds.has(target.id)) continue;
         hitTankIds.add(target.id);
@@ -1370,21 +1601,12 @@ export function createBoutSimulation(config, combatants, seed = 1) {
       }
     }
 
-    let clearedMines = 0;
-    for (let mIdx = mines.length - 1; mIdx >= 0; mIdx--) {
-      const m = mines[mIdx];
-      if (m.ownerId === tank.id || isSameTeamByIds(tank.id, m.ownerId)) continue;
-      if (Math.hypot(m.x - tank.x, m.y - tank.y) <= EMP_RADIUS) {
-        mines.splice(mIdx, 1);
-        clearedMines += 1;
-      }
-    }
-
     for (let tIdx = 0; tIdx < tanks.length; tIdx++) {
       const other = tanks[tIdx];
       if (!other.alive || other.id === tank.id || isSameTeamAlly(tank.id, other)) continue;
       if (Math.hypot(other.x - tank.x, other.y - tank.y) <= EMP_RADIUS) {
         other.fireCooldown = Math.max(other.fireCooldown, EMP_JAM_TICKS);
+        cancelLaserCharge(other, 'emp', events);
       }
     }
 
@@ -1405,7 +1627,6 @@ export function createBoutSimulation(config, combatants, seed = 1) {
       y: tank.y,
       radius: EMP_RADIUS,
       clearedBullets,
-      clearedMines,
     });
     recordPublicEvent({
       type: 'emp_pulse',
@@ -1417,57 +1638,76 @@ export function createBoutSimulation(config, combatants, seed = 1) {
     });
   }
 
-  function detonateMine(mine, events) {
-    const idx = mines.indexOf(mine);
-    if (idx !== -1) {
-      mines.splice(idx, 1);
-    }
-    events.push({
-      type: 'mine_detonate',
-      mineId: mine.id,
-      ownerId: mine.ownerId,
-      x: mine.x,
-      y: mine.y,
-    });
-
-    for (let i = 0; i < tanks.length; i++) {
-      const tank = tanks[i];
-      if (!tank.alive) continue;
-      if (isSameTeamAlly(mine.ownerId, tank)) continue;
-      if (Math.hypot(tank.x - mine.x, tank.y - mine.y) <= mine.blastRadius) {
-        if (tank.shield) {
-          tank.shield = false;
-          tank.shieldGraceTicks = 10;
-          statsByBot[tank.id].shieldBlocks += 1;
-          events.push({
-            type: 'shield_break',
-            botId: tank.id,
-            bulletId: mine.id,
-            x: tank.x,
-            y: tank.y,
-          });
-          recordPublicEvent({
-            type: 'shield_break',
-            tick,
-            botId: tank.id,
-            x: tank.x,
-            y: tank.y,
-          });
+  function triggerShockwavePulse(tank, events) {
+    let reflectedCount = 0;
+    for (let bIdx = 0; bIdx < bullets.length; bIdx++) {
+      const b = bullets[bIdx];
+      if (b.ownerId === tank.id || isSameTeamByIds(tank.id, b.ownerId)) continue;
+      const dx = b.x - tank.x;
+      const dy = b.y - tank.y;
+      const dist = Math.hypot(dx, dy);
+      if (dist <= SHOCKWAVE_RADIUS) {
+        refundBulletAmmo(b);
+        b.refundsAmmo = false;
+        b.ownerId = tank.id;
+        b.bulletColor = tank.bulletColor || '';
+        b.color = tank.bulletColor || tank.accentColor || tank.color;
+        let nx;
+        let ny;
+        if (dist > 1e-4) {
+          nx = dx / dist;
+          ny = dy / dist;
         } else {
-          eliminateTank(
-            tank,
-            mine.ownerId,
-            {
-              selfKill: tank.id === mine.ownerId,
-              bounces: 0,
-              weapon: 'MINE',
-              cause: 'mine',
-            },
-            events
-          );
+          const vLen = Math.hypot(b.vx, b.vy) || 1;
+          nx = -b.vx / vLen;
+          ny = -b.vy / vLen;
         }
+        b.vx = nx * b.speed;
+        b.vy = ny * b.speed;
+        b.angle = ARENA_UTILS.normalizeAngle(Math.atan2(b.vy, b.vx));
+        b.bounces = 0;
+        b.ageTicks = 0;
+        b.lifeRemainingTicks = Math.max(b.lifeRemainingTicks, 180);
+        b.nearMissedTankIds.clear();
+        reflectedCount += 1;
       }
     }
+
+    for (let tIdx = 0; tIdx < tanks.length; tIdx++) {
+      const other = tanks[tIdx];
+      if (!other.alive || other.id === tank.id || isSameTeamAlly(tank.id, other)) continue;
+      const dx = other.x - tank.x;
+      const dy = other.y - tank.y;
+      const dist = Math.hypot(dx, dy);
+      if (dist <= SHOCKWAVE_RADIUS) {
+        const nx = dist > 1e-4 ? dx / dist : 1;
+        const ny = dist > 1e-4 ? dy / dist : 0;
+        const pushDist = SHOCKWAVE_PUSH_SPEED * (1 - (dist / SHOCKWAVE_RADIUS) * 0.45);
+        other.x += nx * pushDist;
+        other.y += ny * pushDist;
+        resolveWallsForTank(other, 3);
+        cancelLaserCharge(other, 'shockwave', events);
+      }
+    }
+
+    events.push({
+      type: 'shockwave_pulse',
+      tankId: tank.id,
+      botId: tank.id,
+      x: tank.x,
+      y: tank.y,
+      radius: SHOCKWAVE_RADIUS,
+      reflectedCount,
+    });
+    recordPublicEvent({
+      type: 'shockwave_pulse',
+      tick,
+      botId: tank.id,
+      x: tank.x,
+      y: tank.y,
+      radius: SHOCKWAVE_RADIUS,
+      reflectedCount,
+    });
   }
 
   function pickCrateKind() {
@@ -1500,8 +1740,7 @@ export function createBoutSimulation(config, combatants, seed = 1) {
         }
         const occupied =
           tanks.some((t) => t.alive && Math.hypot(t.x - cx, t.y - cy) < 36) ||
-          powerups.some((p) => Math.hypot(p.x - cx, p.y - cy) < 32) ||
-          mines.some((m) => Math.hypot(m.x - cx, m.y - cy) < 32);
+          powerups.some((p) => Math.hypot(p.x - cx, p.y - cy) < 32);
         if (!occupied) {
           candidates.push({ x: cx, y: cy });
         }
@@ -1546,6 +1785,11 @@ export function createBoutSimulation(config, combatants, seed = 1) {
   function markBotOverheated(botId) {
     const tank = tanksById.get(botId);
     if (tank) {
+      if (tank.laserCharge) {
+        const idx = laserCharges.indexOf(tank.laserCharge);
+        if (idx !== -1) laserCharges.splice(idx, 1);
+        tank.laserCharge = null;
+      }
       tank.overheated = true;
       tank.lastAction = { throttle: 0, turn: 0, shoot: false, taunt: '', debugDraw: [] };
     }
@@ -1594,6 +1838,8 @@ export function createBoutSimulation(config, combatants, seed = 1) {
           vx: meTank.vx,
           vy: meTank.vy,
           angle: meTank.angle,
+          turretAngle: meTank.turretAngle,
+          turretRelativeAngle: ARENA_UTILS.angleDiff(meTank.angle, meTank.turretAngle),
           radius: meTank.radius,
           alive: meTank.alive,
           ammo: meTank.ammo,
@@ -1602,7 +1848,10 @@ export function createBoutSimulation(config, combatants, seed = 1) {
           fireCooldown: meTank.fireCooldown,
           shield: meTank.shield,
           specialWeapon: meTank.specialWeapon,
+          laserChargeTicks: meTank.laserCharge ? meTank.laserCharge.ticksRemaining : 0,
           overdriveTicks: meTank.overdriveTicks,
+          cloakTicks: meTank.cloakTicks,
+          ammoBoostTicks: meTank.ammoBoostTicks,
           team: meTank.team,
           color: meTank.color,
           accentColor: meTank.accentColor,
@@ -1618,6 +1867,14 @@ export function createBoutSimulation(config, combatants, seed = 1) {
       if (!t.alive) continue;
       aliveCount += 1;
       if (t.id !== botId) {
+        const isAlly = Boolean(meTeam && t.team && t.team === meTeam);
+        if (!isAlly && t.cloakTicks > 0 && meTank) {
+          const dxC = t.x - meTank.x;
+          const dyC = t.y - meTank.y;
+          if (dxC * dxC + dyC * dyC > CLOAK_REVEAL_RADIUS * CLOAK_REVEAL_RADIUS) {
+            continue;
+          }
+        }
         const otherView = {
           id: t.id,
           name: t.name,
@@ -1627,16 +1884,21 @@ export function createBoutSimulation(config, combatants, seed = 1) {
           vx: t.vx,
           vy: t.vy,
           angle: t.angle,
+          turretAngle: t.turretAngle,
+          turretRelativeAngle: ARENA_UTILS.angleDiff(t.angle, t.turretAngle),
           radius: t.radius,
           alive: true,
           bulletsInFlight: bulletsInFlightByOwner[t.id] || 0,
           shield: t.shield,
           specialWeapon: t.specialWeapon,
+          laserChargeTicks: t.laserCharge ? t.laserCharge.ticksRemaining : 0,
           overdriveTicks: t.overdriveTicks,
+          cloakTicks: t.cloakTicks,
+          ammoBoostTicks: t.ammoBoostTicks,
           team: t.team,
           color: t.color,
         };
-        if (meTeam && t.team && t.team === meTeam) {
+        if (isAlly) {
           allies.push(otherView);
         } else {
           enemies.push(otherView);
@@ -1648,27 +1910,6 @@ export function createBoutSimulation(config, combatants, seed = 1) {
     for (let i = 0; i < powerups.length; i++) {
       const p = powerups[i];
       publicPowerups[i] = { id: p.id, kind: p.kind, x: p.x, y: p.y };
-    }
-
-    const visibleMines = [];
-    if (meTank) {
-      for (let i = 0; i < mines.length; i++) {
-        const m = mines[i];
-        if (
-          m.ownerId === botId ||
-          isSameTeamByIds(botId, m.ownerId) ||
-          Math.hypot(m.x - meTank.x, m.y - meTank.y) <= MINE_VISIBLE_RADIUS
-        ) {
-          visibleMines.push({
-            id: m.id,
-            ownerId: m.ownerId,
-            x: m.x,
-            y: m.y,
-            armed: m.armed,
-            radius: m.triggerRadius,
-          });
-        }
-      }
     }
 
     let tickWindow = decisionTicksByBot.get(botId);
@@ -1686,7 +1927,6 @@ export function createBoutSimulation(config, combatants, seed = 1) {
       for (let i = publicEventLog.length - 1; i >= 0 && recentEvents.length < 16; i--) {
         const ev = publicEventLog[i];
         if (ev.tick <= minTick) break;
-        if (ev.type === 'mine_armed' && ev.ownerId !== botId) continue;
         recentEvents.push({ ...ev });
       }
       if (recentEvents.length > 1) {
@@ -1704,7 +1944,15 @@ export function createBoutSimulation(config, combatants, seed = 1) {
       allies,
       bullets: publicBullets,
       powerups: publicPowerups,
-      mines: visibleMines,
+      laserWarnings: laserCharges.map((lc) => ({
+        id: lc.id,
+        ownerId: lc.ownerId,
+        isMine: lc.ownerId === botId,
+        points: lc.points,
+        bounces: lc.bounces,
+        ticksRemaining: lc.ticksRemaining,
+        totalChargeTicks: lc.totalChargeTicks,
+      })),
       recentEvents,
       rules: publicRules,
       ...(includeMap ? { map: publicMapView } : {}),
@@ -1755,6 +2003,10 @@ export function createBoutSimulation(config, combatants, seed = 1) {
       const hasOverdrive = tank.overdriveTicks > 0;
       if (hasOverdrive) tank.overdriveTicks -= 1;
       stepOverdrive[i] = hasOverdrive ? 1 : 0;
+      const hasAmmoBoost = tank.ammoBoostTicks > 0;
+      if (hasAmmoBoost) tank.ammoBoostTicks -= 1;
+      stepAmmoBoost[i] = hasAmmoBoost ? 1 : 0;
+      if (tank.cloakTicks > 0) tank.cloakTicks -= 1;
       if (tank.tauntCooldownTicks > 0) tank.tauntCooldownTicks -= 1;
       if (tank.tauntTicks > 0) {
         tank.tauntTicks -= 1;
@@ -1765,7 +2017,15 @@ export function createBoutSimulation(config, combatants, seed = 1) {
 
       let action;
       if (tank.overheated) {
-        action = { throttle: 0, turn: 0, shoot: false, taunt: '', debugDraw: [] };
+        action = {
+          throttle: 0,
+          turn: 0,
+          turretTurn: null,
+          aimAngle: null,
+          shoot: false,
+          taunt: '',
+          debugDraw: [],
+        };
       } else if (
         actionsByBotId &&
         Object.prototype.hasOwnProperty.call(actionsByBotId, tank.id)
@@ -1783,20 +2043,51 @@ export function createBoutSimulation(config, combatants, seed = 1) {
       if (!warmupActive) {
         stepPrevX[i] = tank.x;
         stepPrevY[i] = tank.y;
-        const turnSpeed = hasOverdrive ? cfg.turnSpeed * OVERDRIVE_TURN_MULTIPLIER : cfg.turnSpeed;
-        const fwdSpeed = hasOverdrive ? cfg.tankSpeed * OVERDRIVE_SPEED_MULTIPLIER : cfg.tankSpeed;
-        const revSpeed = hasOverdrive
-          ? cfg.reverseSpeed * OVERDRIVE_SPEED_MULTIPLIER
-          : cfg.reverseSpeed;
-        tank.angle = ARENA_UTILS.normalizeAngle(tank.angle + action.turn * turnSpeed * dt);
-        const speed = action.throttle >= 0 ? action.throttle * fwdSpeed : action.throttle * revSpeed;
-        stepAbsThrottle[i] = Math.abs(action.throttle);
-        stepExpectedDisp[i] = Math.abs(speed) * dt;
-        tank.vx = Math.cos(tank.angle) * speed;
-        tank.vy = Math.sin(tank.angle) * speed;
-        tank.x += tank.vx * dt;
-        tank.y += tank.vy * dt;
-        resolveWallsForTank(tank, 3);
+        if (tank.laserCharge) {
+          // Tank braces in place while locking its 4-bounce laser telegraph.
+          stepAbsThrottle[i] = 0;
+          stepExpectedDisp[i] = 0;
+          tank.vx = 0;
+          tank.vy = 0;
+        } else {
+          const turnSpeed = hasOverdrive ? cfg.turnSpeed * OVERDRIVE_TURN_MULTIPLIER : cfg.turnSpeed;
+          const turretSpeed = hasOverdrive
+            ? cfg.turretTurnSpeed * OVERDRIVE_TURN_MULTIPLIER
+            : cfg.turretTurnSpeed;
+          const fwdSpeed = hasOverdrive ? cfg.tankSpeed * OVERDRIVE_SPEED_MULTIPLIER : cfg.tankSpeed;
+          const revSpeed = hasOverdrive ? cfg.reverseSpeed * OVERDRIVE_SPEED_MULTIPLIER : cfg.reverseSpeed;
+          const hullDelta = action.turn * turnSpeed * dt;
+          tank.angle = ARENA_UTILS.normalizeAngle(tank.angle + hullDelta);
+
+          // Gyro-stabilized independent turret with seamless legacy hull-coupled fallback.
+          if (action.aimAngle !== null) {
+            const diff = ARENA_UTILS.angleDiff(tank.turretAngle, action.aimAngle);
+            const maxStep = turretSpeed * dt;
+            tank.turretAngle = ARENA_UTILS.normalizeAngle(
+              tank.turretAngle + clamp(diff, -maxStep, maxStep)
+            );
+          } else if (action.turretTurn !== null) {
+            tank.turretAngle = ARENA_UTILS.normalizeAngle(
+              tank.turretAngle + action.turretTurn * turretSpeed * dt
+            );
+          } else {
+            const coupled = ARENA_UTILS.normalizeAngle(tank.turretAngle + hullDelta);
+            const alignDiff = ARENA_UTILS.angleDiff(coupled, tank.angle);
+            const maxAlign = turretSpeed * dt;
+            tank.turretAngle = ARENA_UTILS.normalizeAngle(
+              coupled + clamp(alignDiff, -maxAlign, maxAlign)
+            );
+          }
+
+          const speed = action.throttle >= 0 ? action.throttle * fwdSpeed : action.throttle * revSpeed;
+          stepAbsThrottle[i] = Math.abs(action.throttle);
+          stepExpectedDisp[i] = Math.abs(speed) * dt;
+          tank.vx = Math.cos(tank.angle) * speed;
+          tank.vy = Math.sin(tank.angle) * speed;
+          tank.x += tank.vx * dt;
+          tank.y += tank.vy * dt;
+          resolveWallsForTank(tank, 3);
+        }
       } else {
         tank.vx = 0;
         tank.vy = 0;
@@ -1842,29 +2133,80 @@ export function createBoutSimulation(config, combatants, seed = 1) {
         }
       }
 
-      // 3. Process weapon firing.
+      // 3. Advance active laser charge-ups and discharge beams whose telegraph countdown finished.
+      if (laserCharges.length > 0) {
+        const dueCharges = [];
+        for (let cIdx = 0; cIdx < laserCharges.length; cIdx++) {
+          const charge = laserCharges[cIdx];
+          charge.ticksRemaining -= 1;
+          if (charge.ticksRemaining <= 0) {
+            dueCharges.push(charge);
+          }
+        }
+        for (let dIdx = 0; dIdx < dueCharges.length; dIdx++) {
+          const charge = dueCharges[dIdx];
+          if (laserCharges.includes(charge)) {
+            dischargeLaserCharge(charge, events);
+          }
+        }
+      }
+
+      // 3.5 Process weapon firing.
       for (let i = 0; i < tanks.length; i++) {
         const tank = tanks[i];
-        if (!tank.alive || tank.overheated) continue;
+        if (!tank.alive || tank.overheated || tank.laserCharge) continue;
         const hasCmd =
           actionsByBotId && Object.prototype.hasOwnProperty.call(actionsByBotId, tank.id);
         const wantShoot = hasCmd ? tank.lastAction.shoot : false;
-        const isInstantLaser = tank.specialWeapon === 'LASER';
+        const isLaserWeapon = tank.specialWeapon === 'LASER';
+        const isBreacherWeapon = tank.specialWeapon === 'BREACHER';
         if (!wantShoot || tank.fireCooldown > 0) continue;
-        if (!isInstantLaser && tank.ammo <= 0) continue;
+        if (!isLaserWeapon && !isBreacherWeapon && tank.ammo <= 0) continue;
 
-        const effectiveCooldown = stepOverdrive[i]
-          ? Math.max(
-              OVERDRIVE_MIN_COOLDOWN_TICKS,
-              Math.round(cfg.fireCooldownTicks * OVERDRIVE_COOLDOWN_MULTIPLIER)
-            )
-          : cfg.fireCooldownTicks;
+        // Firing any weapon immediately terminates optical camouflage.
+        if (tank.cloakTicks > 0) {
+          tank.cloakTicks = 0;
+        }
+
+        if (isLaserWeapon) {
+          tank.specialWeapon = null;
+          beginLaserCharge(tank, events);
+          continue;
+        }
+
+        const effectiveCooldown = computeEffectiveFireCooldown(
+          cfg.fireCooldownTicks,
+          Boolean(stepOverdrive[i]),
+          Boolean(stepAmmoBoost[i])
+        );
         tank.fireCooldown = effectiveCooldown;
         statsByBot[tank.id].shotsFired += 1;
 
-        if (isInstantLaser) {
+        const fireAngle = Number.isFinite(tank.turretAngle) ? tank.turretAngle : tank.angle;
+
+        if (isBreacherWeapon) {
           tank.specialWeapon = null;
-          fireLaserBeam(tank, events);
+          spawnProjectile(
+            tank,
+            fireAngle,
+            {
+              speed: BREACHER_SPEED,
+              maxBounces: BREACHER_MAX_BOUNCES,
+              kind: 'BREACHER',
+              refundsAmmo: false,
+              radius: BREACHER_RADIUS,
+            },
+            events
+          );
+          events.push({ type: 'shoot', botId: tank.id, weapon: 'BREACHER', x: tank.x, y: tank.y });
+          recordPublicEvent({
+            type: 'shot_fired',
+            tick,
+            botId: tank.id,
+            weapon: 'BREACHER',
+            x: tank.x,
+            y: tank.y,
+          });
           continue;
         }
 
@@ -1874,19 +2216,19 @@ export function createBoutSimulation(config, combatants, seed = 1) {
           tank.specialWeapon = null;
           spawnProjectile(
             tank,
-            tank.angle - SCATTER_SPREAD_RAD,
+            fireAngle - SCATTER_SPREAD_RAD,
             { speed: cfg.bulletSpeed, maxBounces: cfg.maxBounces, kind: 'SCATTER', refundsAmmo: false },
             events
           );
           spawnProjectile(
             tank,
-            tank.angle,
+            fireAngle,
             { speed: cfg.bulletSpeed, maxBounces: cfg.maxBounces, kind: 'SCATTER', refundsAmmo: true },
             events
           );
           spawnProjectile(
             tank,
-            tank.angle + SCATTER_SPREAD_RAD,
+            fireAngle + SCATTER_SPREAD_RAD,
             { speed: cfg.bulletSpeed, maxBounces: cfg.maxBounces, kind: 'SCATTER', refundsAmmo: false },
             events
           );
@@ -1903,7 +2245,7 @@ export function createBoutSimulation(config, combatants, seed = 1) {
           tank.specialWeapon = null;
           spawnProjectile(
             tank,
-            tank.angle,
+            fireAngle,
             {
               speed: cfg.bulletSpeed * HOMING_SPEED_MULTIPLIER,
               maxBounces: Math.min(3, cfg.maxBounces),
@@ -1925,7 +2267,7 @@ export function createBoutSimulation(config, combatants, seed = 1) {
         } else {
           spawnProjectile(
             tank,
-            tank.angle,
+            fireAngle,
             { speed: cfg.bulletSpeed, maxBounces: cfg.maxBounces, kind: 'NORMAL', refundsAmmo: true },
             events
           );
@@ -1948,11 +2290,15 @@ export function createBoutSimulation(config, combatants, seed = 1) {
       b.ageTicks += 1;
       b.lifeRemainingTicks -= 1;
       if (b.lifeRemainingTicks <= 0) {
-        refundBulletAmmo(b);
-        if (statsByBot[b.ownerId]) {
-          statsByBot[b.ownerId].shotsExpired += 1;
+        if (b.kind === 'BREACHER') {
+          detonateBreacher(b, b.x, b.y, events);
+        } else {
+          refundBulletAmmo(b);
+          if (statsByBot[b.ownerId]) {
+            statsByBot[b.ownerId].shotsExpired += 1;
+          }
+          events.push({ type: 'bullet_despawn', bulletId: b.id, x: b.x, y: b.y });
         }
-        events.push({ type: 'bullet_despawn', bulletId: b.id, x: b.x, y: b.y });
         bullets.splice(i, 1);
         continue;
       }
@@ -1966,6 +2312,7 @@ export function createBoutSimulation(config, combatants, seed = 1) {
           const dxT = t.x - b.x;
           const dyT = t.y - b.y;
           const dSq = dxT * dxT + dyT * dyT;
+          if (t.cloakTicks > 0 && dSq > CLOAK_REVEAL_RADIUS * CLOAK_REVEAL_RADIUS) continue;
           if (dSq < bestDistSq) {
             bestDistSq = dSq;
             target = t;
@@ -2025,80 +2372,57 @@ export function createBoutSimulation(config, combatants, seed = 1) {
             } else if (
               crate.kind === 'SCATTER' ||
               crate.kind === 'LASER' ||
-              crate.kind === 'HOMING'
+              crate.kind === 'HOMING' ||
+              crate.kind === 'BREACHER'
             ) {
               tank.specialWeapon = crate.kind;
             } else if (crate.kind === 'OVERDRIVE') {
               tank.overdriveTicks = OVERDRIVE_TICKS;
             } else if (crate.kind === 'EMP') {
               triggerEmpPulse(tank, events);
-            } else if (crate.kind === 'MINE') {
-              mines.push({
-                id: `m-${nextEntityId++}`,
-                ownerId: tank.id,
+            } else if (crate.kind === 'AMMO_BOX') {
+              tank.ammo = tank.maxAmmo;
+              tank.fireCooldown = 0;
+              tank.ammoBoostTicks = AMMO_BOOST_TICKS;
+              events.push({
+                type: 'ammo_refill',
+                tankId: tank.id,
+                botId: tank.id,
                 x: tank.x,
                 y: tank.y,
-                ageTicks: 0,
-                armTicks: MINE_ARM_TICKS,
-                armed: false,
-                triggerRadius: MINE_TRIGGER_RADIUS,
-                blastRadius: 42,
-                ownerLeft: false,
               });
+              recordPublicEvent({
+                type: 'ammo_refill',
+                tick,
+                botId: tank.id,
+                x: tank.x,
+                y: tank.y,
+              });
+            } else if (crate.kind === 'CLOAK') {
+              tank.cloakTicks = CLOAK_TICKS;
+              events.push({
+                type: 'cloak_engage',
+                tankId: tank.id,
+                botId: tank.id,
+                x: tank.x,
+                y: tank.y,
+              });
+              recordPublicEvent({
+                type: 'cloak_engage',
+                tick,
+                botId: tank.id,
+                x: tank.x,
+                y: tank.y,
+              });
+            } else if (crate.kind === 'SHOCKWAVE') {
+              triggerShockwavePulse(tank, events);
             }
             break;
           }
         }
       }
 
-      // 6. Proximity mine arming & triggers.
-      for (let mIdx = mines.length - 1; mIdx >= 0; mIdx--) {
-        const mine = mines[mIdx];
-        if (!mine) continue;
-        mine.ageTicks += 1;
-        if (!mine.armed && mine.ageTicks >= mine.armTicks) {
-          mine.armed = true;
-          events.push({ type: 'mine_armed', mineId: mine.id, x: mine.x, y: mine.y });
-          recordPublicEvent({
-            type: 'mine_armed',
-            tick,
-            mineId: mine.id,
-            ownerId: mine.ownerId,
-            x: mine.x,
-            y: mine.y,
-          });
-        }
-        if (!mine.armed) continue;
-
-        const owner = tanksById.get(mine.ownerId);
-        if (owner && owner.alive) {
-          if (Math.hypot(owner.x - mine.x, owner.y - mine.y) > mine.triggerRadius + 10) {
-            mine.ownerLeft = true;
-          }
-        } else {
-          mine.ownerLeft = true;
-        }
-
-        let triggered = false;
-        for (let tIdx = 0; tIdx < tanks.length; tIdx++) {
-          const tank = tanks[tIdx];
-          if (!tank.alive) continue;
-          if (isSameTeamAlly(mine.ownerId, tank)) continue;
-          const isOwner = tank.id === mine.ownerId;
-          if (isOwner && !mine.ownerLeft && mine.ageTicks < mine.armTicks + 60) {
-            continue;
-          }
-          if (Math.hypot(tank.x - mine.x, tank.y - mine.y) <= mine.triggerRadius) {
-            triggered = true;
-            break;
-          }
-        }
-        if (triggered) {
-          detonateMine(mine, events);
-        }
-      }
-
-      // 7. Sudden death asymmetrically shrinking electric zone toward a random safe rectangle.
+      // 6. Sudden death asymmetrically shrinking electric zone toward a random safe rectangle.
       if (tick >= suddenDeathStartTick && suddenDeathTicks > 0) {
         const wasActive = suddenDeathRect.active;
         const progress = clamp((tick - suddenDeathStartTick) / suddenDeathTicks, 0, 1);
@@ -2259,11 +2583,17 @@ export function createBoutSimulation(config, combatants, seed = 1) {
         name: t.name,
         color: t.color,
         accentColor: t.accentColor,
+        chassisStyle: t.chassisStyle,
+        treadStyle: t.treadStyle,
+        barrelColor: t.barrelColor,
+        bulletColor: t.bulletColor,
+        treadColor: t.treadColor,
         x: t.x,
         y: t.y,
         vx: t.vx,
         vy: t.vy,
         angle: t.angle,
+        turretAngle: t.turretAngle,
         radius: t.radius,
         alive: t.alive,
         ammo: t.ammo,
@@ -2271,7 +2601,10 @@ export function createBoutSimulation(config, combatants, seed = 1) {
         fireCooldown: t.fireCooldown,
         shield: t.shield,
         specialWeapon: t.specialWeapon,
+        laserChargeTicks: t.laserCharge ? t.laserCharge.ticksRemaining : 0,
         overdriveTicks: t.overdriveTicks,
+        cloakTicks: t.cloakTicks,
+        ammoBoostTicks: t.ammoBoostTicks,
         team: t.team,
         overheated: t.overheated,
         tauntText: t.tauntText,
@@ -2286,6 +2619,7 @@ export function createBoutSimulation(config, combatants, seed = 1) {
         id: b.id,
         ownerId: b.ownerId,
         color: b.color,
+        bulletColor: b.bulletColor,
         x: b.x,
         y: b.y,
         vx: b.vx,
@@ -2297,15 +2631,14 @@ export function createBoutSimulation(config, combatants, seed = 1) {
         kind: b.kind,
       })),
       powerups: powerups.map((p) => ({ id: p.id, kind: p.kind, x: p.x, y: p.y })),
-      mines: mines.map((m) => ({
-        id: m.id,
-        ownerId: m.ownerId,
-        x: m.x,
-        y: m.y,
-        armed: m.armed,
-        ageTicks: m.ageTicks,
-        armTicks: m.armTicks,
-        triggerRadius: m.triggerRadius,
+      laserWarnings: laserCharges.map((lc) => ({
+        id: lc.id,
+        ownerId: lc.ownerId,
+        color: lc.color,
+        points: lc.points,
+        bounces: lc.bounces,
+        ticksRemaining: lc.ticksRemaining,
+        totalChargeTicks: lc.totalChargeTicks,
       })),
       laserBeams: laserBeams.map((lb) => ({
         id: lb.id,

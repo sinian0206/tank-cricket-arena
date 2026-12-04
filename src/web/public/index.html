@@ -4,15 +4,16 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light dark">
-  <title>电子斗蛐蛐：坦克迷宫竞技场 · 选手工坊</title>
+  <title>电子斗蛐蛐：2D 战术坦克竞技场 · 选手工坊</title>
   <link rel="stylesheet" href="/styles.css">
   <link rel="stylesheet" href="/workbench.css">
 </head>
 <body class="cockpit-body workbench-page">
   <header class="app-header studio-header">
     <div class="brand-group studio-brand">
+      <span class="brand-mark" aria-hidden="true"></span>
       <h1 class="brand-title">电子斗蛐蛐 · 选手工坊</h1>
-      <span id="tank-preview-badge" class="tank-badge" style="--badge-bg: #22c55e;">闪电几何号</span>
+      <span id="tank-preview-badge" class="tank-badge" style="--badge-bg: #2f6f4e;">99A 几何先锋</span>
     </div>
 
     <div id="starter-templates" class="template-strip" role="group" aria-label="开局模板">
@@ -23,6 +24,11 @@
     </div>
 
     <nav class="header-actions studio-actions" aria-label="工坊工具与页面导航">
+      <button type="button" id="open-account-btn" class="btn btn-secondary btn-sm account-header-btn" title="切换或登录主机持久化账户（换局域网 IP 不丢坦克）">
+        <span class="account-dot" aria-hidden="true"></span>
+        <span id="account-header-name">主机账户: 未登录</span>
+        <span id="account-sync-badge" class="badge badge-muted">本地</span>
+      </button>
       <button type="button" id="open-prompt-btn" class="btn btn-secondary btn-sm">AI 提示词</button>
       <button type="button" id="open-api-btn" class="btn btn-secondary btn-sm">API 手册</button>
       <button type="button" id="theme-toggle-btn" class="btn btn-secondary btn-sm">主题: 自动</button>
@@ -31,22 +37,23 @@
   </header>
 
   <main class="workbench-shell">
-    <!-- Left Column: IDE Script Authoring & Upload -->
+    <!-- Left Column: Multi-Tank Hangar + IDE Script Authoring & Upload -->
     <section class="ide-column contain-panel" aria-labelledby="workbench-form-title">
       <div class="card ide-card">
         <form id="bot-form" class="bot-form" method="post" action="/api/bots" aria-labelledby="workbench-form-title">
           <div class="garage-dock-bar">
             <div class="garage-dock-header">
               <div class="garage-dock-title-group">
-                <span class="garage-title">我的车库</span>
+                <span class="garage-title">装甲车库</span>
                 <span id="garage-count-badge" class="badge badge-accent mono-num">1 辆 · 0 辆已上场</span>
+                <span id="garage-account-hint" class="garage-account-hint muted-text">点击车库或右侧主机榜单中任意坦克即可编辑代码</span>
               </div>
               <div class="garage-actions">
                 <button type="button" id="garage-new-btn" class="btn btn-secondary btn-sm">+ 新建</button>
                 <button type="button" id="garage-clone-btn" class="btn btn-secondary btn-sm">克隆</button>
                 <label for="import-bot-js-file" class="btn btn-secondary btn-sm file-upload-btn">导入 .js<input id="import-bot-js-file" type="file" accept=".js,text/javascript" multiple class="sr-only"></label>
                 <button type="button" id="export-bot-js-btn" class="btn btn-secondary btn-sm">导出 .js</button>
-                <button type="button" id="garage-deploy-all-btn" class="btn btn-secondary btn-sm">全部上场</button>
+                <button type="button" id="garage-deploy-all-btn" class="btn btn-secondary btn-sm" title="一键部署未上场槽位并热更新已有改动（严格禁止同名）">批量上场/更新</button>
               </div>
             </div>
             <div id="garage-slots-list" class="garage-slots-strip" role="region" aria-label="我的坦克车库槽位"></div>
@@ -55,15 +62,18 @@
           <div class="profile-strip">
             <div class="profile-row-main">
               <div class="field-group compact-field">
-                <label class="field-label" for="bot-name">坦克名称</label>
+                <div class="field-label-row">
+                  <label class="field-label" for="bot-name">坦克名称</label>
+                  <span id="bot-name-conflict-hint" class="field-conflict-badge" hidden></span>
+                </div>
                 <input
                   id="bot-name"
                   name="name"
                   type="text"
                   required
                   maxlength="24"
-                  value="闪电几何号"
-                  placeholder="例如：闪电几何号"
+                  value="99A 几何先锋"
+                  placeholder="例如：99A 几何先锋"
                   autocorrect="off"
                   autocapitalize="none"
                   spellcheck="false"
@@ -97,33 +107,80 @@
                   <option value="orange">橙队</option>
                 </select>
               </div>
+            </div>
 
-              <div class="field-group compact-field">
-                <label class="field-label" for="bot-color">车体色</label>
-                <div class="color-row compact-color-row">
-                  <input id="bot-color" name="color" type="color" value="#22c55e" class="color-picker-input">
-                  <span id="bot-color-hex" class="mono-num muted-text">#22c55e</span>
-                </div>
+            <div class="tank-appearance-dock" role="region" aria-label="2D 真实坦克车体与涂装">
+              <div class="appearance-styles-row">
+                <label class="appearance-select-wrap" for="bot-chassis-style">
+                  <span class="appearance-select-label">坦克型号</span>
+                  <select id="bot-chassis-style" name="chassisStyle" class="appearance-select">
+                    <option value="auto" selected>自动分配</option>
+                    <option value="classic">经典款 (Classic)</option>
+                    <option value="abrams">M1A2 艾布拉姆斯</option>
+                    <option value="leopard">豹 2A7 (Leopard)</option>
+                    <option value="t90m">T-90M 突破</option>
+                    <option value="ztz99a">99A 主战</option>
+                    <option value="tiger">虎式重坦 (Tiger I)</option>
+                    <option value="merkava">梅卡瓦 Mk.4</option>
+                    <option value="challenger">挑战者 2</option>
+                    <option value="leclerc">勒克莱尔</option>
+                  </select>
+                </label>
+
+                <label class="appearance-select-wrap" for="bot-tread-style">
+                  <span class="appearance-select-label">履带印迹</span>
+                  <select id="bot-tread-style" name="treadStyle" class="appearance-select">
+                    <option value="auto" selected>自动分配</option>
+                    <option value="classic">钢印履带</option>
+                    <option value="neon">战术标线</option>
+                    <option value="spark">金属火花</option>
+                    <option value="frost">白垩霜印</option>
+                    <option value="flame">焦灼胎痕</option>
+                    <option value="pixel">方格刻痕</option>
+                    <option value="stealth">轻痕淡迹</option>
+                  </select>
+                </label>
+
+                <button type="button" id="random-style-btn" class="btn btn-secondary btn-sm random-style-btn" title="一键随机切换真实坦克型号、履带印迹与军事珐琅涂装">随机涂装</button>
               </div>
 
-              <div class="field-group compact-field">
-                <label class="field-label" for="bot-accent-color">高光色</label>
-                <div class="color-row compact-color-row">
-                  <input id="bot-accent-color" name="accentColor" type="color" value="#bef264" class="color-picker-input">
-                  <span id="bot-accent-hex" class="mono-num muted-text">#bef264</span>
-                </div>
+              <div class="appearance-colors-row" role="group" aria-label="坦克五色涂装拾色器">
+                <label class="color-swatch-chip" for="bot-color" title="车身涂装 (#2f6f4e)">
+                  <input id="bot-color" name="color" type="color" value="#2f6f4e" class="swatch-color-input">
+                  <span class="color-swatch-label">车身</span>
+                </label>
+
+                <label class="color-swatch-chip" for="bot-accent" title="细节涂装 (#8fbc94)">
+                  <input id="bot-accent" name="accentColor" type="color" value="#8fbc94" class="swatch-color-input">
+                  <span class="color-swatch-label">细节</span>
+                </label>
+
+                <label class="color-swatch-chip" for="bot-barrel-color" title="炮管涂装 (#3c4240)">
+                  <input id="bot-barrel-color" name="barrelColor" type="color" value="#3c4240" class="swatch-color-input">
+                  <span class="color-swatch-label">炮管</span>
+                </label>
+
+                <label class="color-swatch-chip" for="bot-bullet-color" title="炮弹颜色 (#c93424)">
+                  <input id="bot-bullet-color" name="bulletColor" type="color" value="#c93424" class="swatch-color-input">
+                  <span class="color-swatch-label">炮弹</span>
+                </label>
+
+                <label class="color-swatch-chip" for="bot-tread-color" title="履带印迹 (#4e5a4d)">
+                  <input id="bot-tread-color" name="treadColor" type="color" value="#4e5a4d" class="swatch-color-input">
+                  <span class="color-swatch-label">印迹</span>
+                </label>
               </div>
             </div>
 
             <div class="profile-row-taunts">
               <div class="field-group compact-field">
-                <label class="field-label" for="bot-intro-taunt">开场垃圾话（最多 14 字）</label>
+                <label class="field-label" for="bot-intro-taunt">开场宣言（最多 14 字）</label>
                 <input
                   id="bot-intro-taunt"
                   name="introTaunt"
                   type="text"
                   maxlength="14"
-                  value="几何学从不撒谎！"
+                  value="独立炮塔，行进锁敌！"
                   placeholder="开场气泡宣言"
                   autocorrect="off"
                   autocapitalize="none"
@@ -132,13 +189,13 @@
               </div>
 
               <div class="field-group compact-field">
-                <label class="field-label" for="bot-kill-taunt">击杀垃圾话（最多 14 字）</label>
+                <label class="field-label" for="bot-kill-taunt">击杀宣言（最多 14 字）</label>
                 <input
                   id="bot-kill-taunt"
                   name="killTaunt"
                   type="text"
                   maxlength="14"
-                  value="计算完毕，下一位！"
+                  value="精准命中，下一位！"
                   placeholder="击杀对手时弹出"
                   autocorrect="off"
                   autocapitalize="none"
@@ -152,7 +209,7 @@
             <div class="editor-toolbar">
               <div class="editor-title-group">
                 <h2 id="workbench-form-title" class="ide-section-title">坦克决策脚本</h2>
-                <label class="field-hint" for="bot-code"><code>function onTick(state, memory, utils)</code></label>
+                <label class="field-hint" for="bot-code"><code>onTick(state, memory, utils)</code> · 支持 <code>turretTurn / aimAngle</code> 独立炮塔</label>
               </div>
               <div class="editor-meta-group">
                 <span id="editor-cursor-pos" class="mono-num editor-cursor-pos">行 1 · 列 1</span>
@@ -180,8 +237,8 @@
           <div class="ide-footer">
             <div class="toolbar-row ide-footer-actions">
               <div class="toolbar-group">
-                <button type="submit" id="submit-bot-btn" class="btn btn-primary">部署到局域网赛场</button>
-                <button type="button" id="deploy-as-new-btn" class="btn btn-secondary">另存为新坦克上场</button>
+                <button type="submit" id="submit-bot-btn" class="btn btn-primary">首次部署上场</button>
+                <button type="button" id="deploy-as-new-btn" class="btn btn-secondary" title="复制当前脚本并自动生成唯一新名称，额外部署一台独立坦克到赛场（不影响原车）">克隆为新车上场</button>
                 <button type="button" id="toggle-slot-enabled-btn" class="btn btn-secondary btn-sm" hidden>休战</button>
               </div>
               <div class="toolbar-group">
@@ -191,7 +248,7 @@
             </div>
 
             <div id="upload-status" class="status-banner compact-banner" role="status" aria-live="polite">
-              尚未上传到局域网房间。你可以先用右侧本地沙盒调试，或从车库管理多辆坦克。
+              尚未上传到局域网房间。登录主机账户后车库会自动持久化到主机磁盘，更换局域网 IP 也不丢失。
             </div>
           </div>
         </form>
@@ -209,7 +266,7 @@
           <div class="toolbar-group">
             <span id="tick-ms-meter" class="mono-num telemetry-pill">0 FPS · 0.00 ms/tick</span>
             <button type="button" id="open-battle-report-btn" class="btn btn-secondary btn-sm" hidden>战报诊断</button>
-            <button type="button" id="expand-sparring-btn" class="btn btn-secondary btn-sm" aria-expanded="false" aria-controls="lan-hub-card" title="收起下方竞猜面板并拓宽本地陪练战场">放大战场</button>
+            <button type="button" id="expand-sparring-btn" class="btn btn-secondary btn-sm" aria-expanded="false" aria-controls="lan-hub-card" title="收起下方互动面板并拓宽本地陪练战场">放大战场</button>
           </div>
         </div>
 
@@ -250,26 +307,26 @@
             <label class="sparring-select-wrap" for="sparring-map-style">
               <span class="sparring-select-label">地形</span>
               <select id="sparring-map-style" name="sparringMapStyle" class="sparring-select">
-                <option value="classic">经典迷宫</option>
+                <option value="classic" selected>经典迷宫</option>
                 <option value="crossfire">十字竞技场</option>
                 <option value="fortress">对称堡垒</option>
                 <option value="pillars">矩阵柱阵</option>
                 <option value="corridors">折光长廊</option>
                 <option value="open_brawl">开阔乱斗</option>
-                <option value="random">随机</option>
+                <option value="random">随机地形轮换</option>
               </select>
             </label>
 
             <label class="sparring-select-wrap" for="sparring-map-theme">
-              <span class="sparring-select-label">配色</span>
+              <span class="sparring-select-label">台面</span>
               <select id="sparring-map-theme" name="sparringMapTheme" class="sparring-select">
-                <option value="auto">随图搭配</option>
-                <option value="slate">玄铁工坊</option>
-                <option value="sandstone">荒漠沙盘</option>
-                <option value="blueprint">工程蓝图</option>
-                <option value="concrete">工业水泥</option>
-                <option value="forest">林地要塞</option>
-                <option value="monochrome">极简素描</option>
+                <option value="auto" selected>随地图自动配色</option>
+                <option value="ivory">包豪斯纸台</option>
+                <option value="sandstone">北非沙盘</option>
+                <option value="olive">陆军战术绿</option>
+                <option value="drafting">建筑蓝图</option>
+                <option value="concrete">工业混凝</option>
+                <option value="obsidian">暗墨石板</option>
               </select>
             </label>
           </div>
@@ -290,7 +347,7 @@
         </div>
 
         <div class="canvas-frame sparring-canvas-frame">
-          <canvas id="sparring-canvas" class="arena-canvas" width="800" height="500" aria-label="本地陪练迷宫画布"></canvas>
+          <canvas id="sparring-canvas" class="arena-canvas" width="800" height="500" aria-label="本地陪练 2D 战术战场画布"></canvas>
         </div>
 
         <div class="telemetry-bar compact-telemetry">
@@ -300,13 +357,37 @@
         <div id="sparring-error-banner" class="status-banner compact-banner" data-tone="danger" hidden role="alert"></div>
       </section>
 
-      <section id="lan-hub-card" class="card lan-hub-card" aria-label="局域网实时竞猜与榜单">
+      <section id="lan-hub-card" class="card lan-hub-card" aria-label="局域网主机坦克与实时竞猜">
         <div id="workbench-tabs" focusgroup="tablist nomemory" role="tablist" aria-label="局域网互动面板" class="tab-strip">
-          <button type="button" role="tab" id="tab-wager" aria-selected="true" focusgroupstart>实时竞猜</button>
-          <button type="button" role="tab" id="tab-ranks" aria-selected="false">赛场榜单</button>
+          <button type="button" role="tab" id="tab-ranks" aria-selected="true" focusgroupstart>主机坦克与榜单</button>
+          <button type="button" role="tab" id="tab-wager" aria-selected="false">实时竞猜</button>
         </div>
 
-        <div role="tabpanel" aria-labelledby="tab-wager" tabindex="0">
+        <div role="tabpanel" aria-labelledby="tab-ranks" tabindex="0">
+          <div class="tabpanel-inner">
+            <div class="lan-status-strip">
+              <span id="lan-mode-info" class="card-subtitle">正在连接局域网房间...</span>
+              <span id="lan-phase-badge" class="badge badge-muted">连接中</span>
+            </div>
+
+            <div class="leaderboards-grid">
+              <div class="field-group">
+                <h3 class="field-label">主机已上场坦克（点击直接载入改代码）</h3>
+                <div id="tank-leaderboard" class="leaderboard-list">
+                  <div class="muted-text">暂无赛场坦克</div>
+                </div>
+              </div>
+              <div class="field-group">
+                <h3 class="field-label">最佳操盘手</h3>
+                <div id="bettor-leaderboard" class="leaderboard-list">
+                  <div class="muted-text">暂无押注排行</div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div role="tabpanel" aria-labelledby="tab-wager" hidden>
           <div class="tabpanel-inner">
             <div class="wallet-summary compact-wallet">
               <div class="toolbar-group">
@@ -376,33 +457,94 @@
             </div>
           </div>
         </div>
-
-        <div role="tabpanel" aria-labelledby="tab-ranks" hidden>
-          <div class="tabpanel-inner">
-            <div class="lan-status-strip">
-              <span id="lan-mode-info" class="card-subtitle">正在连接局域网房间...</span>
-              <span id="lan-phase-badge" class="badge badge-muted">连接中</span>
-            </div>
-
-            <div class="leaderboards-grid">
-              <div class="field-group">
-                <h3 class="field-label">坦克积分榜</h3>
-                <div id="tank-leaderboard" class="leaderboard-list">
-                  <div class="muted-text">暂无赛场数据</div>
-                </div>
-              </div>
-              <div class="field-group">
-                <h3 class="field-label">最佳操盘手</h3>
-                <div id="bettor-leaderboard" class="leaderboard-list">
-                  <div class="muted-text">暂无押注排行</div>
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
       </section>
     </section>
   </main>
+
+  <!-- Modal 0: Host Account Manager (LAN IP-proof persistent garage) -->
+  <dialog id="account-dialog" closedby="any" aria-labelledby="account-dialog-title">
+    <div class="dialog-header">
+      <h2 id="account-dialog-title" class="dialog-title">主机持久化账户 · 跨局域网 IP 随时找回坦克</h2>
+      <button type="button" class="btn btn-secondary btn-sm" data-dialog-close aria-label="关闭弹窗">关闭</button>
+    </div>
+    <div class="dialog-body account-dialog-body">
+      <div class="status-banner" id="account-dialog-status" role="status" aria-live="polite">
+        登录账户后将直接显示该账户保存在主机磁盘（data/arena-store.json）的全部坦克。修改代码后点击底部「覆盖更新线上坦克」即可刷新赛场原车，绝不重复新建同名车。
+      </div>
+
+      <section class="account-section" aria-labelledby="account-existing-heading">
+        <div class="toolbar-row">
+          <h3 id="account-existing-heading" class="report-section-title">主机已保存账户（登录即看该账户的全部坦克）</h3>
+          <button type="button" id="refresh-accounts-btn" class="btn btn-secondary btn-sm">刷新列表</button>
+        </div>
+        <div id="account-list-grid" class="account-list-grid">
+          <div class="muted-text">正在读取主机账户列表...</div>
+        </div>
+      </section>
+
+      <section class="account-section" aria-labelledby="account-login-heading">
+        <h3 id="account-login-heading" class="report-section-title">登录已有账户 / 创建新账户</h3>
+        <form id="account-login-form" class="account-login-form">
+          <div class="form-grid">
+            <div class="field-group">
+              <label class="field-label" for="account-username-input">账户名（昵称）</label>
+              <input
+                id="account-username-input"
+                name="username"
+                type="text"
+                required
+                maxlength="24"
+                placeholder="例如：老王 / 装甲工坊"
+                autocomplete="username"
+                autocorrect="off"
+                autocapitalize="none"
+                spellcheck="false"
+              >
+            </div>
+            <div class="field-group">
+              <label class="field-label" for="account-pin-input">可选口令 PIN（留空即免密一键登录）</label>
+              <input
+                id="account-pin-input"
+                name="pin"
+                type="password"
+                maxlength="32"
+                placeholder="留空免密，或输入 4~16 位口令"
+                autocomplete="current-password"
+              >
+            </div>
+          </div>
+          <div class="toolbar-row">
+            <span class="field-hint">新账户将自动把你当前车库同步保存到主机磁盘。</span>
+            <button type="submit" id="account-login-submit-btn" class="btn btn-primary btn-sm">登录 / 创建并同步车库</button>
+          </div>
+        </form>
+      </section>
+
+      <section id="account-active-controls" class="account-section" hidden aria-labelledby="account-pin-heading">
+        <h3 id="account-pin-heading" class="report-section-title">当前账户安全口令与同步</h3>
+        <div class="toolbar-row">
+          <div class="toolbar-group">
+            <input
+              id="account-new-pin-input"
+              type="password"
+              maxlength="32"
+              placeholder="输入新口令（留空可取消口令）"
+              aria-label="设置或清除账户口令"
+            >
+            <button type="button" id="account-save-pin-btn" class="btn btn-secondary btn-sm">保存口令设置</button>
+          </div>
+          <div class="toolbar-group">
+            <button type="button" id="account-restore-now-btn" class="btn btn-secondary btn-sm" title="重新从主机磁盘拉取该账户的最新存档，恢复车库">从主机拉取恢复</button>
+            <button type="button" id="account-sync-now-btn" class="btn btn-secondary btn-sm" title="立刻将当前车库写入主机磁盘备份">保存车库到主机</button>
+            <button type="button" id="account-logout-btn" class="btn btn-danger btn-sm">退出当前账户</button>
+          </div>
+        </div>
+      </section>
+    </div>
+    <div class="dialog-footer">
+      <button type="button" class="btn btn-secondary" data-dialog-close>关闭</button>
+    </div>
+  </dialog>
 
   <!-- Modal 1: AI Prompt Copier -->
   <dialog id="prompt-dialog" closedby="any" aria-labelledby="prompt-title">
@@ -411,7 +553,7 @@
       <button type="button" class="btn btn-secondary btn-sm" data-dialog-close aria-label="关闭弹窗">关闭</button>
     </div>
     <div class="dialog-body">
-      <p class="card-subtitle">复制下方提示词发给任意大模型，即可生成可直接上场运行的坦克 <code>onTick</code> 脚本：</p>
+      <p class="card-subtitle">复制下方提示词发给任意大模型，即可生成支持独立炮塔与折射弹道的坦克 <code>onTick</code> 脚本：</p>
       <pre><code id="ai-prompt-preview">正在加载内置提示词...</code></pre>
     </div>
     <div class="dialog-footer">
@@ -424,7 +566,7 @@
   <!-- Modal 2: API Quick Reference (hydrated dynamically from /shared/bot-api-spec.js) -->
   <dialog id="api-dialog" closedby="any" aria-labelledby="api-title">
     <div class="dialog-header">
-      <h2 id="api-title" class="dialog-title">Cricket AI API 速查手册 (v2)</h2>
+      <h2 id="api-title" class="dialog-title">Cricket AI API 速查手册 (v2 · 独立炮塔版)</h2>
       <button type="button" class="btn btn-secondary btn-sm" data-dialog-close aria-label="关闭弹窗">关闭</button>
     </div>
     <div class="dialog-body">

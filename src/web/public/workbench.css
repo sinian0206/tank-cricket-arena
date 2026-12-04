@@ -1,4 +1,4 @@
-/* Studio Workbench (/): luxury precision robotics IDE + multi-tank hangar + high-FPS sparring lab. */
+/* Studio Workbench (/): Bauhaus Editorial Tabletop × Tactile Hardware Hangar & IDE. */
 
 .workbench-page {
   display: flex;
@@ -7,8 +7,8 @@
 
 .studio-header {
   flex: 0 0 auto;
-  padding: 0.44rem 0.85rem;
-  gap: 0.45rem 0.85rem;
+  padding: 0.42rem 0.85rem;
+  gap: 0.42rem 0.8rem;
   background-color: var(--bg-surface);
   border-bottom: 1px solid var(--border-subtle);
 }
@@ -18,12 +18,44 @@
 }
 
 .studio-brand .brand-title {
-  font-size: 1rem;
-  letter-spacing: 0.01em;
+  font-size: 0.98rem;
+  letter-spacing: -0.015em;
 }
 
 .studio-actions {
   gap: 0.36rem;
+}
+
+.account-header-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.38rem;
+  padding: 0.22rem 0.5rem;
+}
+
+.account-header-btn[data-signed-in="true"] {
+  border-color: color-mix(in oklab, var(--success-color) 52%, var(--border-strong));
+}
+
+.account-header-btn[data-attention="true"] {
+  border-color: var(--accent-color);
+  background-color: color-mix(in oklab, var(--accent-color) 10%, var(--bg-surface));
+}
+
+.account-dot {
+  width: 0.48rem;
+  height: 0.48rem;
+  border-radius: 999px;
+  background-color: var(--text-muted);
+  flex: 0 0 auto;
+}
+
+.account-header-btn[data-signed-in="true"] .account-dot {
+  background-color: var(--success-color);
+}
+
+.account-header-btn[data-attention="true"] .account-dot {
+  background-color: var(--accent-color);
 }
 
 .workbench-shell {
@@ -34,7 +66,7 @@
   margin: 0 auto;
   padding: 0.45rem 0.55rem;
   display: grid;
-  grid-template-columns: minmax(410px, 0.94fr) minmax(500px, 1.16fr);
+  grid-template-columns: minmax(430px, 0.96fr) minmax(500px, 1.14fr);
   gap: 0.55rem;
   align-items: stretch;
 }
@@ -51,8 +83,8 @@
 .ide-card {
   flex: 1 1 auto;
   min-height: 0;
-  padding: 0.56rem 0.72rem;
-  gap: 0.44rem;
+  padding: 0.54rem 0.7rem;
+  gap: 0.42rem;
 }
 
 .bot-form {
@@ -60,16 +92,16 @@
   min-height: 0;
   display: flex;
   flex-direction: column;
-  gap: 0.44rem;
+  gap: 0.42rem;
 }
 
-/* Multi-Tank Garage Hangar Tray */
+/* Ergonomic Multi-Tank Garage Hangar Tray */
 .garage-dock-bar {
   flex: 0 0 auto;
   display: flex;
   flex-direction: column;
-  gap: 0.32rem;
-  padding: 0.4rem 0.5rem 0.34rem;
+  gap: 0.34rem;
+  padding: 0.42rem 0.52rem 0.38rem;
   border-radius: var(--radius-md);
   border: 1px solid var(--border-subtle);
   background-color: var(--bg-surface-2);
@@ -80,54 +112,53 @@
   align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
-  gap: 0.32rem 0.5rem;
-  padding-bottom: 0.28rem;
-  border-bottom: 1px solid color-mix(in oklab, var(--border-subtle) 78%, transparent);
+  gap: 0.3rem 0.5rem;
+  padding-bottom: 0.3rem;
+  border-bottom: 1px solid var(--border-subtle);
 }
 
 .garage-dock-title-group {
   display: inline-flex;
   align-items: center;
-  gap: 0.42rem;
+  flex-wrap: wrap;
+  gap: 0.4rem;
   min-width: 0;
 }
 
 .garage-title {
   font-size: 0.82rem;
   font-weight: 800;
-  letter-spacing: 0.05em;
+  letter-spacing: 0.04em;
   color: var(--text-primary);
   white-space: nowrap;
+}
+
+.garage-account-hint {
+  font-size: 0.72rem;
 }
 
 .garage-actions {
   display: inline-flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 0.26rem;
+  gap: 0.28rem;
 }
 
 .garage-actions .btn-sm {
   padding: 0.2rem 0.48rem;
-  font-size: 0.76rem;
-  border-radius: 7px;
+  font-size: 0.75rem;
   line-height: 1.25;
 }
 
 #garage-deploy-all-btn {
-  border-color: color-mix(in oklab, var(--gold-color, var(--warning-color)) 52%, var(--border-subtle));
+  border-color: color-mix(in oklab, var(--gold-color) 52%, var(--border-subtle));
+  background-color: color-mix(in oklab, var(--gold-color) 11%, var(--bg-surface));
   color: var(--text-primary);
-  background:
-    linear-gradient(
-      180deg var(--in-oklab),
-      color-mix(in oklab, var(--gold-color, var(--warning-color)) 14%, var(--bg-elevated)),
-      color-mix(in oklab, var(--gold-color, var(--warning-color)) 6%, var(--bg-elevated))
-    );
 }
 
 #garage-deploy-all-btn:hover:not(:disabled) {
-  border-color: var(--gold-color, var(--warning-color));
-  box-shadow: 0 2px 10px color-mix(in oklab, var(--gold-color, var(--warning-color)) 22%, transparent);
+  border-color: var(--gold-color);
+  background-color: color-mix(in oklab, var(--gold-color) 18%, var(--bg-surface));
 }
 
 .file-upload-btn {
@@ -141,18 +172,17 @@
   outline-offset: 2px;
 }
 
-/* Swipeable horizontal garage slot strip */
+/* Horizontal Hangar Strip with Live 2D Tank Preview Thumbnails (layout-stable selection!) */
 .garage-slots-strip {
   display: flex;
   align-items: stretch;
-  gap: 0.42rem;
+  gap: 0.44rem;
   overflow-x: auto;
   overflow-y: hidden;
   scroll-snap-type: x mandatory;
   overscroll-behavior-x: contain;
-  scrollbar-width: thin;
   scrollbar-color: var(--border-strong) transparent;
-  padding: 0.14rem 0.08rem 0.28rem;
+  padding: 0.16rem 0.08rem 0.26rem;
 }
 
 .garage-slot-card {
@@ -162,54 +192,43 @@
   scroll-snap-align: start;
   display: inline-flex;
   align-items: center;
-  gap: 0.12rem;
-  min-width: 7.4rem;
-  max-width: 13.5rem;
-  border-radius: 9px;
+  gap: 0.22rem;
+  min-width: 11.4rem;
+  max-width: 15.2rem;
+  border-radius: var(--radius-md);
   border: 1px solid var(--border-subtle);
-  border-inline-start: 3px solid var(--slot-color);
-  background:
-    linear-gradient(
-      180deg var(--in-oklab),
-      color-mix(in oklab, var(--bg-surface) 92%, var(--slot-color) 4%),
-      color-mix(in oklab, var(--bg-elevated) 84%, var(--bg-surface))
-    );
-  box-shadow:
-    inset 0 1px 0 var(--border-highlight, rgba(255, 255, 255, 0.06)),
-    0 1px 4px color-mix(in oklab, #000000 10%, transparent);
+  background-color: var(--bg-surface);
   transition:
     border-color 140ms ease,
-    box-shadow 160ms var(--ease-out-expo, ease-out),
     background-color 140ms ease,
     opacity 140ms ease;
 }
 
 .garage-slot-card:hover {
-  border-color: color-mix(in oklab, var(--slot-color) 52%, var(--border-strong));
-  border-inline-start-color: var(--slot-color);
-  box-shadow:
-    inset 0 1px 0 var(--border-highlight, rgba(255, 255, 255, 0.1)),
-    0 4px 12px color-mix(in oklab, #000000 14%, transparent);
+  border-color: var(--border-strong);
+  background-color: var(--bg-surface-2);
 }
 
 .garage-slot-card[data-state="benched"] {
-  opacity: 0.8;
+  opacity: 0.78;
 }
 
+.garage-slot-card[data-state="dirty"] {
+  border-color: color-mix(in oklab, var(--gold-color) 62%, var(--border-subtle));
+}
+
+.garage-slot-card[data-state="duplicate"] {
+  border-color: var(--danger-color);
+  background-color: color-mix(in oklab, var(--danger-color) 8%, var(--bg-surface));
+}
+
+/* Strictly layout-stable selection: uniform border width & outline instead of changing geometry */
 .garage-slot-card[data-active="true"] {
   opacity: 1;
   border-color: var(--accent-color);
-  border-inline-start-color: var(--slot-color);
-  background:
-    linear-gradient(
-      135deg var(--in-oklab),
-      color-mix(in oklab, var(--accent-color) 16%, var(--bg-surface)),
-      color-mix(in oklab, var(--slot-color) 11%, var(--bg-elevated))
-    );
-  box-shadow:
-    0 0 0 1px color-mix(in oklab, var(--accent-color) 42%, transparent),
-    var(--shadow-glow-accent, 0 4px 14px color-mix(in oklab, var(--accent-color) 20%, transparent)),
-    inset 0 1px 0 var(--border-highlight, rgba(255, 255, 255, 0.16));
+  outline: 2px solid var(--accent-color);
+  outline-offset: -2px;
+  background-color: color-mix(in oklab, var(--accent-color) 7%, var(--bg-surface));
 }
 
 .garage-slot-select {
@@ -218,47 +237,42 @@
   min-width: 0;
   display: inline-flex;
   align-items: center;
-  gap: 0.38rem;
-  padding: 0.28rem 0.48rem 0.28rem 0.44rem;
+  gap: 0.44rem;
+  padding: 0.28rem 0.42rem 0.28rem 0.34rem;
   border: 0;
-  border-radius: 7px;
+  border-radius: var(--radius-sm);
   background: transparent;
   color: var(--text-primary);
   text-align: left;
   cursor: pointer;
-  transition: scale 110ms ease-out;
 }
 
-.garage-slot-select:active {
-  scale: 0.98;
-}
-
-.garage-slot-dot {
+.garage-slot-thumb {
   flex: 0 0 auto;
-  width: 0.58rem;
-  height: 0.58rem;
-  border-radius: 999px;
-  background-color: var(--slot-color);
-  border: 1.5px solid color-mix(in oklab, var(--slot-accent) 70%, #ffffff 30%);
-  box-shadow: 0 0 6px color-mix(in oklab, var(--slot-color) 48%, transparent);
+  width: 48px;
+  height: 34px;
+  border-radius: 4px;
+  border: 1px solid var(--border-subtle);
+  background-color: var(--bg-elevated);
+  display: block;
 }
 
 .garage-slot-info {
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 0.04rem;
-  line-height: 1.15;
+  gap: 0.08rem;
+  line-height: 1.18;
 }
 
 .garage-slot-name {
-  font-size: 0.79rem;
+  font-size: 0.8rem;
   font-weight: 700;
   color: var(--text-primary);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  max-width: 8.6rem;
+  max-width: 7.4rem;
 }
 
 .garage-slot-status {
@@ -273,8 +287,13 @@
   color: var(--success-color);
 }
 
-.garage-slot-status[data-status="pending"] {
-  color: var(--gold-color, var(--warning-color));
+.garage-slot-status[data-status="pending"],
+.garage-slot-status[data-status="dirty"] {
+  color: var(--gold-color);
+}
+
+.garage-slot-status[data-status="duplicate"] {
+  color: var(--danger-color);
 }
 
 .garage-slot-status[data-status="benched"] {
@@ -282,7 +301,34 @@
 }
 
 .garage-slot-status[data-status="draft"] {
-  color: color-mix(in oklab, var(--text-muted) 88%, var(--accent-color));
+  color: var(--text-muted);
+}
+
+.field-label-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.35rem;
+}
+
+.field-conflict-badge {
+  font-size: 0.68rem;
+  font-weight: 700;
+  color: var(--danger-color);
+  white-space: nowrap;
+}
+
+#bot-name[data-conflict="true"] {
+  border-color: var(--danger-color);
+  background-color: color-mix(in oklab, var(--danger-color) 7%, var(--bg-surface));
+}
+
+.garage-slot-card-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 0.16rem;
+  margin-inline-end: 0.24rem;
+  flex: 0 0 auto;
 }
 
 .garage-slot-toggle {
@@ -291,33 +337,25 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 1.52rem;
-  height: 1.52rem;
-  margin-inline-end: 0.24rem;
+  width: 1.5rem;
+  height: 1.38rem;
   padding: 0;
-  border-radius: 6px;
-  border: 1px solid color-mix(in oklab, var(--border-subtle) 85%, transparent);
-  background-color: color-mix(in oklab, var(--bg-elevated) 85%, transparent);
+  border-radius: 4px;
+  border: 1px solid var(--border-subtle);
+  background-color: var(--bg-surface-2);
   color: var(--text-primary);
-  font-size: 0.72rem;
+  font-size: 0.68rem;
   line-height: 1;
   cursor: pointer;
-  transition:
-    background-color 130ms ease,
-    border-color 130ms ease,
-    scale 110ms ease-out;
+  transition: background-color 120ms ease, border-color 120ms ease;
 }
 
 .garage-slot-toggle:hover {
   border-color: var(--accent-color);
-  background-color: color-mix(in oklab, var(--accent-color) 16%, var(--bg-elevated));
+  background-color: color-mix(in oklab, var(--accent-color) 12%, var(--bg-surface));
 }
 
-.garage-slot-toggle:active {
-  scale: 0.94;
-}
-
-/* Profile metadata strip */
+/* Profile metadata strip & 2D Real-World Tank Appearance Dock */
 .profile-strip {
   flex: 0 0 auto;
   display: flex;
@@ -327,8 +365,8 @@
 
 .profile-row-main {
   display: grid;
-  grid-template-columns: minmax(0, 1.1fr) minmax(0, 0.85fr) minmax(5.6rem, 0.72fr) auto auto;
-  gap: 0.42rem;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.9fr) minmax(5.6rem, 0.72fr);
+  gap: 0.4rem;
   align-items: end;
 }
 
@@ -339,12 +377,154 @@
   font-size: 0.84rem;
 }
 
+.tank-appearance-dock {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  padding: 0.36rem 0.46rem;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-subtle);
+  background-color: var(--bg-surface-2);
+}
+
+.appearance-styles-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.34rem;
+}
+
+.appearance-select-wrap {
+  flex: 1 1 8.8rem;
+  min-width: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.28rem;
+  padding: 0.1rem 0.2rem 0.1rem 0.46rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-subtle);
+  background-color: var(--bg-surface);
+}
+
+.appearance-select-label {
+  font-size: 0.73rem;
+  font-weight: 700;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.appearance-select {
+  flex: 1 1 auto;
+  min-width: 0;
+  border: 0;
+  background-color: transparent;
+  padding: 0.14rem 0.2rem;
+  font-size: 0.79rem;
+  font-weight: 650;
+  color: var(--text-primary);
+  box-shadow: none;
+  cursor: pointer;
+}
+
+.appearance-select:focus:not(:disabled) {
+  background-color: var(--bg-surface);
+  box-shadow: none;
+}
+
+.random-style-btn {
+  flex: 0 0 auto;
+  padding: 0.22rem 0.56rem;
+  font-size: 0.75rem;
+  font-weight: 700;
+  border-color: color-mix(in oklab, var(--accent-color) 46%, var(--border-subtle));
+  background-color: color-mix(in oklab, var(--accent-color) 8%, var(--bg-surface));
+}
+
+.random-style-btn:hover:not(:disabled) {
+  border-color: var(--accent-color);
+  background-color: color-mix(in oklab, var(--accent-color) 14%, var(--bg-surface));
+}
+
+.appearance-colors-row {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 0.28rem;
+}
+
+.color-swatch-chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.26rem;
+  min-width: 0;
+  padding: 0.14rem 0.34rem 0.14rem 0.2rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-subtle);
+  background-color: var(--bg-surface);
+  cursor: pointer;
+  transition: border-color 130ms ease, background-color 130ms ease;
+}
+
+.color-swatch-chip:hover {
+  border-color: var(--border-strong);
+  background-color: var(--bg-elevated);
+}
+
+.color-swatch-chip:focus-within {
+  border-color: var(--accent-color);
+  box-shadow: 0 0 0 2px color-mix(in oklab, var(--accent-color) 20%, transparent);
+}
+
+.swatch-color-input {
+  appearance: none;
+  -webkit-appearance: none;
+  flex: 0 0 auto;
+  width: 1.18rem;
+  height: 1.18rem;
+  padding: 0;
+  border: 1px solid var(--border-strong);
+  border-radius: 3px;
+  background-color: transparent;
+  box-shadow: none;
+  cursor: pointer;
+  overflow: hidden;
+}
+
+.swatch-color-input:focus:not(:disabled) {
+  box-shadow: none;
+  border-color: var(--accent-color);
+}
+
+.swatch-color-input::-webkit-color-swatch-wrapper {
+  padding: 0;
+}
+
+.swatch-color-input::-webkit-color-swatch {
+  border: 0;
+  border-radius: 2px;
+}
+
+.swatch-color-input::-moz-color-swatch {
+  border: 0;
+  border-radius: 2px;
+}
+
+.color-swatch-label {
+  font-size: 0.74rem;
+  font-weight: 650;
+  color: var(--text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .sparring-select-wrap {
   display: inline-flex;
   align-items: center;
   gap: 0.28rem;
   padding: 0.12rem 0.2rem 0.12rem 0.44rem;
-  border-radius: 7px;
+  border-radius: var(--radius-sm);
   border: 1px solid var(--border-subtle);
   background-color: var(--bg-surface-2);
 }
@@ -375,7 +555,8 @@
 .profile-row-taunts {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 0.45rem;
+  gap: 0.4rem;
+  align-items: end;
 }
 
 .compact-field {
@@ -384,7 +565,7 @@
 }
 
 .compact-field .field-label {
-  font-size: 0.76rem;
+  font-size: 0.75rem;
   letter-spacing: 0.015em;
   color: var(--text-muted);
 }
@@ -392,32 +573,22 @@
 .workbench-page .profile-strip input[type="text"] {
   width: 100%;
   min-width: 0;
-  padding: 0.28rem 0.52rem;
-  font-size: 0.88rem;
+  padding: 0.26rem 0.5rem;
+  font-size: 0.86rem;
 }
 
 .workbench-page .lan-hub-card input[type="text"],
 .workbench-page .lan-hub-card select {
-  padding: 0.32rem 0.54rem;
+  padding: 0.3rem 0.52rem;
 }
 
-.compact-color-row {
-  gap: 0.36rem;
-}
-
-.compact-color-row .color-picker-input {
-  width: 2.25rem;
-  height: 1.92rem;
-  padding: 0.12rem;
-}
-
-/* Code IDE Workspace */
+/* Warm Matte Carbon Code IDE Workspace */
 .editor-workspace {
   flex: 1 1 auto;
   min-height: 0;
   display: flex;
   flex-direction: column;
-  gap: 0.26rem;
+  gap: 0.24rem;
 }
 
 .editor-toolbar {
@@ -426,7 +597,7 @@
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 0.34rem 0.68rem;
+  gap: 0.32rem 0.64rem;
 }
 
 .editor-title-group,
@@ -434,38 +605,37 @@
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 0.4rem;
+  gap: 0.38rem;
 }
 
 .ide-section-title {
   margin: 0;
-  font-size: 0.88rem;
+  font-size: 0.87rem;
   font-weight: 800;
-  letter-spacing: 0.02em;
+  letter-spacing: 0.015em;
 }
 
 .editor-cursor-pos {
-  padding: 0.1rem 0.46rem;
-  border-radius: 999px;
+  padding: 0.1rem 0.44rem;
+  border-radius: 4px;
   border: 1px solid var(--border-subtle);
   background-color: var(--bg-elevated);
-  box-shadow: inset 0 1px 0 var(--border-highlight, transparent);
   font-size: 0.74rem;
   color: var(--text-primary);
 }
 
 .editor-shortcuts {
-  font-size: 0.74rem;
+  font-size: 0.73rem;
 }
 
 .code-editor-shell {
   flex: 1 1 auto;
-  min-height: 150px;
+  min-height: 148px;
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
-  border: 1px solid #243044;
+  border: 1px solid #2f3237;
   border-radius: var(--radius-md);
-  background-color: #0b101b;
+  background-color: #17181a;
   color-scheme: only dark;
   overflow: hidden;
   transition: border-color 140ms ease, box-shadow 140ms ease;
@@ -473,21 +643,21 @@
 
 .code-editor-shell:focus-within {
   border-color: var(--accent-color);
-  box-shadow: 0 0 0 2px color-mix(in oklab, var(--accent-color) 24%, transparent);
+  box-shadow: 0 0 0 2px color-mix(in oklab, var(--accent-color) 22%, transparent);
 }
 
 .code-line-gutter {
   margin: 0;
-  padding: 0.68rem 0.52rem 0.68rem 0.62rem;
+  padding: 0.66rem 0.5rem 0.66rem 0.6rem;
   min-width: 3.3ch;
   overflow: hidden;
   text-align: right;
   user-select: none;
-  background-color: #080c15;
-  color: #64748b;
-  border-right: 1px solid #1b2538;
+  background-color: #121315;
+  color: #7c7a74;
+  border-right: 1px solid #26292e;
   font-family: var(--font-mono);
-  font-size: 0.88rem;
+  font-size: 0.87rem;
   line-height: 1.52;
   white-space: pre;
 }
@@ -500,25 +670,25 @@ textarea.code-editor.code-editor-input:focus-visible {
   height: 100%;
   min-height: 0;
   margin: 0;
-  padding: 0.68rem 0.82rem;
+  padding: 0.66rem 0.8rem;
   border: 0;
   border-radius: 0;
   color-scheme: only dark;
-  background-color: #0b101b;
-  color: #e2e8f0;
-  caret-color: #38bdf8;
+  background-color: #17181a;
+  color: #e9e5dc;
+  caret-color: #ee6b54;
   box-shadow: none;
   outline: none;
   resize: none;
   overflow: auto;
-  font-size: 0.88rem;
+  font-size: 0.87rem;
   line-height: 1.52;
   white-space: pre;
 }
 
 textarea.code-editor.code-editor-input::selection {
-  background-color: rgba(56, 189, 248, 0.34);
-  color: #f8fafc;
+  background-color: rgba(238, 107, 84, 0.34);
+  color: #fdfbf7;
 }
 
 /* IDE Footer Actions */
@@ -526,23 +696,23 @@ textarea.code-editor.code-editor-input::selection {
   flex: 0 0 auto;
   display: flex;
   flex-direction: column;
-  gap: 0.36rem;
-  padding-top: 0.38rem;
-  border-top: 1px solid color-mix(in oklab, var(--border-subtle) 78%, transparent);
+  gap: 0.34rem;
+  padding-top: 0.36rem;
+  border-top: 1px solid var(--border-subtle);
 }
 
 .ide-footer-actions {
-  gap: 0.36rem 0.48rem;
+  gap: 0.36rem 0.46rem;
 }
 
 .ide-footer-actions .btn {
-  padding: 0.36rem 0.72rem;
-  font-size: 0.82rem;
+  padding: 0.35rem 0.7rem;
+  font-size: 0.81rem;
 }
 
 .ide-footer-actions .btn-sm {
-  padding: 0.3rem 0.56rem;
-  font-size: 0.79rem;
+  padding: 0.28rem 0.54rem;
+  font-size: 0.78rem;
 }
 
 #toggle-slot-enabled-btn[data-enabled="false"] {
@@ -551,22 +721,19 @@ textarea.code-editor.code-editor-input::selection {
 }
 
 .compact-banner {
-  padding: 0.36rem 0.64rem;
-  font-size: 0.8rem;
+  padding: 0.34rem 0.62rem;
+  font-size: 0.79rem;
   line-height: 1.38;
 }
 
 /* Right Column: Local Sparring Lab */
 .sparring-stage-card {
-  flex: 2.2 1 0;
+  flex: 2.15 1 0;
   min-height: 0;
-  padding: 0.45rem 0.55rem;
-  gap: 0.35rem;
+  padding: 0.44rem 0.54rem;
+  gap: 0.34rem;
   content-visibility: auto;
   contain-intrinsic-size: auto 340px;
-  box-shadow:
-    var(--shadow-elevated, var(--shadow-card)),
-    inset 0 1px 0 var(--border-highlight, rgba(255, 255, 255, 0.08));
 }
 
 .sparring-header {
@@ -575,56 +742,54 @@ textarea.code-editor.code-editor-input::selection {
   align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
-  gap: 0.4rem;
+  gap: 0.38rem;
 }
 
 .sparring-title-group {
   display: flex;
   align-items: center;
-  gap: 0.5rem;
+  gap: 0.48rem;
 }
 
 .telemetry-pill {
-  padding: 0.14rem 0.55rem;
-  border-radius: 999px;
+  padding: 0.14rem 0.52rem;
+  border-radius: 4px;
   border: 1px solid var(--border-subtle);
-  background-color: var(--bg-elevated);
-  box-shadow: inset 0 1px 0 var(--border-highlight, transparent);
-  font-size: 0.77rem;
+  background-color: var(--bg-surface-2);
+  font-size: 0.76rem;
   color: var(--text-primary);
 }
 
 .sparring-controls {
   flex: 0 0 auto;
-  gap: 0.34rem 0.48rem;
+  gap: 0.32rem 0.44rem;
 }
 
 .compact-fieldset {
-  padding: 0.18rem 0.44rem;
-  background-color: color-mix(in oklab, var(--bg-elevated) 55%, var(--bg-surface));
+  padding: 0.16rem 0.4rem;
+  background-color: var(--bg-surface-2);
 }
 
 .compact-radio-group {
-  gap: 0.3rem 0.48rem;
+  gap: 0.28rem 0.42rem;
 }
 
 .compact-radio-group .radio-option,
 .compact-check {
-  font-size: 0.8rem;
+  font-size: 0.79rem;
   white-space: nowrap;
 }
 
 .sparring-canvas-frame {
+  position: relative;
   flex: 1 1 auto;
   min-height: 180px;
   display: flex;
   align-items: stretch;
   justify-content: stretch;
   overflow: clip;
-  border-color: color-mix(in oklab, var(--border-strong) 78%, var(--accent-color) 16%);
-  box-shadow:
-    inset 0 1px 0 rgba(148, 210, 255, 0.12),
-    0 6px 20px color-mix(in oklab, #000000 22%, transparent);
+  border-color: var(--border-strong);
+  background-color: var(--bg-elevated);
 }
 
 .sparring-canvas-frame .arena-canvas {
@@ -636,19 +801,16 @@ textarea.code-editor.code-editor-input::selection {
 
 .compact-telemetry {
   flex: 0 0 auto;
-  font-size: 0.77rem;
+  font-size: 0.76rem;
 }
 
 /* Right Column Bottom: 2-Tab LAN Hub */
 .lan-hub-card {
-  flex: 0.78 1 165px;
-  min-height: 150px;
+  flex: 0.85 1 175px;
+  min-height: 158px;
   padding: 0;
   gap: 0;
   overflow: hidden;
-  box-shadow:
-    var(--shadow-elevated, var(--shadow-card)),
-    inset 0 1px 0 var(--border-highlight, rgba(255, 255, 255, 0.08));
 }
 
 @media (min-width: 1040px) {
@@ -682,14 +844,14 @@ body.sparring-maximized .sparring-stage-card {
 }
 
 .lan-hub-card .tabpanel-inner {
-  padding: 0.48rem 0.7rem;
+  padding: 0.46rem 0.68rem;
   display: flex;
   flex-direction: column;
-  gap: 0.42rem;
+  gap: 0.4rem;
 }
 
 .compact-wallet {
-  padding: 0.4rem 0.6rem;
+  padding: 0.38rem 0.58rem;
 }
 
 .wallet-name-input {
@@ -700,17 +862,17 @@ body.sparring-maximized .sparring-stage-card {
   display: inline-flex;
   align-items: center;
   gap: 0.25rem;
-  font-size: 0.86rem;
+  font-size: 0.85rem;
 }
 
 .compact-wager-controls {
-  gap: 0.46rem;
+  gap: 0.44rem;
 }
 
 .wager-inputs-row {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
-  gap: 0.62rem;
+  gap: 0.58rem;
   align-items: end;
 }
 
@@ -724,36 +886,156 @@ body.sparring-maximized .sparring-stage-card {
 
 .leaderboards-grid {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: minmax(0, 1.35fr) minmax(0, 0.85fr);
   gap: 0.56rem;
 }
 
 .leaderboards-grid .leaderboard-row {
-  padding: 0.34rem 0.52rem;
-  font-size: 0.81rem;
+  padding: 0.32rem 0.5rem;
+  font-size: 0.8rem;
 }
 
-/* High Contrast Mode (Windows Forced Colors) support for garage hangar */
+.remote-bot-row {
+  cursor: pointer;
+}
+
+.remote-bot-row[data-editing="true"] {
+  border-color: var(--accent-color);
+  outline: 1.5px solid var(--accent-color);
+  outline-offset: -1.5px;
+  background-color: color-mix(in oklab, var(--accent-color) 8%, var(--bg-surface));
+}
+
+.bot-short-id {
+  font-size: 0.68rem;
+  color: var(--text-muted);
+  opacity: 0.85;
+}
+
+.account-card-preview {
+  font-size: 0.71rem;
+  color: var(--text-secondary);
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.remote-bot-row-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  flex: 0 0 auto;
+}
+
+.edit-remote-bot-btn {
+  padding: 0.14rem 0.42rem;
+  font-size: 0.72rem;
+}
+
+/* Host Account Switcher Dialog */
+#account-dialog {
+  width: min(700px, calc(100vw - 2rem));
+}
+
+.account-dialog-body {
+  gap: 0.9rem;
+}
+
+.account-section {
+  display: flex;
+  flex-direction: column;
+  gap: 0.48rem;
+  padding: 0.64rem 0.76rem;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-subtle);
+  background-color: var(--bg-surface-2);
+}
+
+.account-list-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(185px, 1fr));
+  gap: 0.45rem;
+}
+
+.account-card-btn {
+  appearance: none;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.24rem;
+  padding: 0.52rem 0.64rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-subtle);
+  background-color: var(--bg-surface);
+  color: var(--text-primary);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 140ms ease, background-color 140ms ease;
+}
+
+.account-card-btn:hover {
+  border-color: var(--border-strong);
+  background-color: var(--bg-elevated);
+}
+
+.account-card-btn[data-active="true"] {
+  border-color: var(--accent-color);
+  outline: 2px solid var(--accent-color);
+  outline-offset: -2px;
+  background-color: color-mix(in oklab, var(--accent-color) 8%, var(--bg-surface));
+}
+
+.account-card-head {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.35rem;
+}
+
+.account-card-name {
+  font-size: 0.86rem;
+  font-weight: 800;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.account-card-meta {
+  font-size: 0.74rem;
+  color: var(--text-muted);
+}
+
+.account-login-form {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+}
+
+/* High Contrast Mode (Windows Forced Colors) */
 @media (forced-colors: active) {
   .garage-dock-bar,
   .garage-slot-card,
-  .garage-slot-toggle {
+  .garage-slot-toggle,
+  .tank-appearance-dock,
+  .appearance-select-wrap,
+  .color-swatch-chip,
+  .account-section,
+  .account-card-btn {
     border-color: ButtonBorder;
     forced-color-adjust: auto;
   }
 
-  .garage-slot-card[data-active="true"] {
+  .garage-slot-card[data-active="true"],
+  .account-card-btn[data-active="true"] {
     border-color: Highlight;
     outline: 2px solid Highlight;
-    outline-offset: 1px;
-  }
-
-  .garage-slot-dot {
-    border-color: CanvasText;
+    outline-offset: -2px;
   }
 }
 
-/* Responsive fallback on narrower screens so content stays comfortably scrollable */
+/* Responsive fallback on narrower screens */
 @media (max-width: 1039px) {
   .workbench-page {
     height: auto;
@@ -792,6 +1074,10 @@ body.sparring-maximized .sparring-stage-card {
   .leaderboards-grid {
     grid-template-columns: 1fr;
   }
+
+  .appearance-colors-row {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
 }
 
 /* Battle Report Dialog, Native Progress Bar & Dynamic v2 API Reference */
@@ -800,7 +1086,7 @@ body.sparring-maximized .sparring-stage-card {
 }
 
 .report-dialog-body {
-  gap: 0.78rem;
+  gap: 0.76rem;
 }
 
 .report-hero {
@@ -808,19 +1094,15 @@ body.sparring-maximized .sparring-stage-card {
   align-items: center;
   flex-wrap: wrap;
   gap: 0.55rem;
-  padding: 0.62rem 0.78rem;
+  padding: 0.6rem 0.76rem;
   border-radius: var(--radius-md);
   border: 1px solid var(--border-subtle);
-  background: linear-gradient(
-    180deg var(--in-oklab),
-    color-mix(in oklab, var(--bg-elevated) 84%, var(--bg-surface)),
-    var(--bg-surface-2)
-  );
+  background-color: var(--bg-surface-2);
 }
 
 .report-headline {
   margin: 0;
-  font-size: 0.96rem;
+  font-size: 0.94rem;
   font-weight: 750;
   color: var(--text-primary);
 }
@@ -828,27 +1110,27 @@ body.sparring-maximized .sparring-stage-card {
 .report-metrics-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(145px, 1fr));
-  gap: 0.45rem;
+  gap: 0.44rem;
 }
 
 .report-metric-chip {
   display: flex;
   flex-direction: column;
   gap: 0.14rem;
-  padding: 0.44rem 0.6rem;
-  border-radius: 8px;
+  padding: 0.42rem 0.58rem;
+  border-radius: var(--radius-sm);
   border: 1px solid var(--border-subtle);
   background-color: var(--bg-surface-2);
 }
 
 .report-metric-label {
-  font-size: 0.73rem;
+  font-size: 0.72rem;
   color: var(--text-muted);
-  font-weight: 600;
+  font-weight: 650;
 }
 
 .report-metric-value {
-  font-size: 0.88rem;
+  font-size: 0.87rem;
   font-weight: 750;
   color: var(--text-primary);
 }
@@ -861,7 +1143,7 @@ body.sparring-maximized .sparring-stage-card {
 
 .report-section-title {
   margin: 0;
-  font-size: 0.86rem;
+  font-size: 0.85rem;
   font-weight: 800;
   color: var(--text-primary);
 }
@@ -869,15 +1151,15 @@ body.sparring-maximized .sparring-stage-card {
 .report-insights-list {
   display: flex;
   flex-direction: column;
-  gap: 0.45rem;
+  gap: 0.44rem;
 }
 
 .report-insight-item {
   display: flex;
   flex-direction: column;
-  gap: 0.24rem;
-  padding: 0.56rem 0.72rem;
-  border-radius: 9px;
+  gap: 0.22rem;
+  padding: 0.54rem 0.7rem;
+  border-radius: var(--radius-md);
   border: 1px solid var(--border-subtle);
   border-inline-start: 3px solid var(--accent-color);
   background-color: var(--bg-surface-2);
@@ -933,20 +1215,20 @@ body.sparring-maximized .sparring-stage-card {
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 0.4rem;
-  padding: 0.38rem 0.62rem;
-  border-radius: 8px;
+  padding: 0.38rem 0.6rem;
+  border-radius: var(--radius-sm);
   border: 1px solid var(--border-subtle);
   background-color: var(--bg-surface-2);
   font-size: 0.82rem;
 }
 
 .report-perbot-row[data-focus="true"] {
-  border-color: color-mix(in oklab, var(--accent-color) 55%, var(--border-subtle));
-  background-color: color-mix(in oklab, var(--accent-color) 9%, var(--bg-surface));
+  border-color: color-mix(in oklab, var(--accent-color) 52%, var(--border-subtle));
+  background-color: color-mix(in oklab, var(--accent-color) 8%, var(--bg-surface));
 }
 
 .report-benchmark-section {
-  padding: 0.62rem 0.74rem;
+  padding: 0.6rem 0.72rem;
   border-radius: var(--radius-md);
   border: 1px solid var(--border-subtle);
   background-color: var(--bg-surface-2);
@@ -955,7 +1237,7 @@ body.sparring-maximized .sparring-stage-card {
 .benchmark-progress-wrap {
   display: flex;
   flex-direction: column;
-  gap: 0.32rem;
+  gap: 0.3rem;
 }
 
 .benchmark-progress-meta {
@@ -972,25 +1254,25 @@ body.sparring-maximized .sparring-stage-card {
   width: 100%;
   height: 0.56rem;
   border: 1px solid var(--border-subtle);
-  border-radius: 999px;
+  border-radius: 4px;
   background-color: var(--bg-elevated);
   overflow: hidden;
 }
 
 .benchmark-progress-wrap progress::-webkit-progress-bar {
   background-color: var(--bg-elevated);
-  border-radius: 999px;
+  border-radius: 4px;
 }
 
 .benchmark-progress-wrap progress::-webkit-progress-value {
   background-color: var(--accent-color);
-  border-radius: 999px;
+  border-radius: 4px;
   transition: width 160ms var(--ease-out-expo, ease-out);
 }
 
 .benchmark-progress-wrap progress::-moz-progress-bar {
   background-color: var(--accent-color);
-  border-radius: 999px;
+  border-radius: 4px;
 }
 
 .benchmark-summary-panel {
@@ -998,7 +1280,7 @@ body.sparring-maximized .sparring-stage-card {
   grid-template-columns: repeat(auto-fit, minmax(145px, 1fr));
   gap: 0.42rem;
   padding-top: 0.35rem;
-  border-top: 1px solid color-mix(in oklab, var(--border-subtle) 75%, transparent);
+  border-top: 1px solid var(--border-subtle);
 }
 
 /* Dynamic v2 API Reference */
@@ -1006,7 +1288,7 @@ body.sparring-maximized .sparring-stage-card {
   display: flex;
   flex-direction: column;
   gap: 0.4rem;
-  padding: 0.62rem 0.74rem;
+  padding: 0.6rem 0.72rem;
   border-radius: var(--radius-md);
   border: 1px solid var(--border-subtle);
   background-color: var(--bg-surface-2);
@@ -1014,7 +1296,7 @@ body.sparring-maximized .sparring-stage-card {
 
 .api-spec-heading {
   margin: 0;
-  font-size: 0.9rem;
+  font-size: 0.89rem;
   font-weight: 800;
   color: var(--text-primary);
 }
@@ -1022,15 +1304,15 @@ body.sparring-maximized .sparring-stage-card {
 .api-spec-list {
   display: flex;
   flex-direction: column;
-  gap: 0.36rem;
+  gap: 0.34rem;
 }
 
 .api-spec-item {
   display: flex;
   flex-direction: column;
   gap: 0.16rem;
-  padding: 0.42rem 0.56rem;
-  border-radius: 7px;
+  padding: 0.4rem 0.54rem;
+  border-radius: var(--radius-sm);
   border: 1px solid var(--border-subtle);
   background-color: var(--bg-surface);
 }
@@ -1044,7 +1326,7 @@ body.sparring-maximized .sparring-stage-card {
 
 .api-spec-sig {
   font-family: var(--font-mono);
-  font-size: 0.8rem;
+  font-size: 0.79rem;
   font-weight: 700;
   color: var(--text-primary);
 }

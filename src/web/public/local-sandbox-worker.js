@@ -14,7 +14,7 @@ import {
   sanitizeTankAction,
 } from '../../shared/simulation.js';
 
-const LOCAL_TICK_BUDGET_MS = 5;
+const LOCAL_TICK_BUDGET_MS = 10;
 
 let sim = null;
 let bots = [];
@@ -179,6 +179,11 @@ function handleInit(payload) {
         author: (typeof bot.author === 'string' && bot.author.trim()) || '本地车库',
         color: bot.color || '#22c55e',
         accentColor: bot.accentColor || '#bef264',
+        chassisStyle: bot.chassisStyle || 'auto',
+        treadStyle: bot.treadStyle || 'auto',
+        barrelColor: bot.barrelColor || '',
+        bulletColor: bot.bulletColor || '',
+        treadColor: bot.treadColor || '',
         introTaunt: bot.introTaunt || '',
         killTaunt: bot.killTaunt || '',
         isDraft: Boolean(bot.isActiveDraft),
@@ -197,6 +202,11 @@ function handleInit(payload) {
           author: filler.author,
           color: filler.color,
           accentColor: filler.accentColor,
+          chassisStyle: filler.chassisStyle || 'auto',
+          treadStyle: filler.treadStyle || 'auto',
+          barrelColor: filler.barrelColor || '',
+          bulletColor: filler.bulletColor || '',
+          treadColor: filler.treadColor || '',
           introTaunt: filler.introTaunt,
           killTaunt: filler.killTaunt,
           isDraft: false,
@@ -234,6 +244,11 @@ function handleInit(payload) {
         author: (draft.author || '本地调试').trim() || '本地调试',
         color: draft.color || '#22c55e',
         accentColor: draft.accentColor || '#bef264',
+        chassisStyle: draft.chassisStyle || 'auto',
+        treadStyle: draft.treadStyle || 'auto',
+        barrelColor: draft.barrelColor || '',
+        bulletColor: draft.bulletColor || '',
+        treadColor: draft.treadColor || '',
         introTaunt: draft.introTaunt || '',
         killTaunt: draft.killTaunt || '',
         isDraft: true,
@@ -247,6 +262,11 @@ function handleInit(payload) {
         author: bot.author,
         color: bot.color,
         accentColor: bot.accentColor,
+        chassisStyle: bot.chassisStyle || 'auto',
+        treadStyle: bot.treadStyle || 'auto',
+        barrelColor: bot.barrelColor || '',
+        bulletColor: bot.bulletColor || '',
+        treadColor: bot.treadColor || '',
         introTaunt: bot.introTaunt,
         killTaunt: bot.killTaunt,
         isDraft: false,
@@ -479,6 +499,11 @@ function handleBenchmark(payload) {
       name: (draft.name || '我的小蛐蛐').trim() || '我的小蛐蛐',
       color: draft.color || '#22c55e',
       accentColor: draft.accentColor || '#bef264',
+      chassisStyle: draft.chassisStyle || 'auto',
+      treadStyle: draft.treadStyle || 'auto',
+      barrelColor: draft.barrelColor || '',
+      bulletColor: draft.bulletColor || '',
+      treadColor: draft.treadColor || '',
       introTaunt: draft.introTaunt || '',
       killTaunt: draft.killTaunt || '',
       code: candidateCode,

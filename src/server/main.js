@@ -3,6 +3,7 @@ import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createArenaRoom } from './arena-room.js';
+import { createArenaStore } from './arena-store.js';
 import { createBotSandbox } from './bot-sandbox.js';
 import { getLanInfo } from './lan-info.js';
 import { attachWebSocketServer } from './ws-server.js';
@@ -11,8 +12,6 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PROJECT_ROOT = path.resolve(__dirname, '../..');
 const PUBLIC_DIR = path.join(PROJECT_ROOT, 'src', 'web', 'public');
 const SHARED_DIR = path.join(PROJECT_ROOT, 'src', 'shared');
-
-const MAX_JSON_BODY_BYTES = 256 * 1024;
 
 const MIME_TYPES = Object.freeze({
   '.html': 'text/html; charset=utf-8',
@@ -45,13 +44,6 @@ async function readJsonBody(req) {
 
     req.on('data', (chunk) => {
       totalBytes += chunk.length;
-      if (totalBytes > MAX_JSON_BODY_BYTES) {
-        const err = new Error('请求体超过 256KB 上限');
-        err.statusCode = 413;
-        reject(err);
-        req.destroy();
-        return;
-      }
       chunks.push(chunk);
     });
 
@@ -132,6 +124,10 @@ const POST_ROUTES = new Set([
   '/api/bots/delete',
   '/api/bots/toggle',
   '/api/bots/team',
+  '/api/bots/inspect',
+  '/api/accounts/login',
+  '/api/accounts/garage',
+  '/api/accounts/pin',
   '/api/builtin/toggle',
   '/api/settings',
   '/api/control',
@@ -139,7 +135,13 @@ const POST_ROUTES = new Set([
   '/api/wager',
 ]);
 
-const GET_API_ROUTES = new Set(['/api/room', '/api/replays', '/api/replays/latest']);
+const GET_API_ROUTES = new Set([
+  '/api/room',
+  '/api/replays',
+  '/api/replays/latest',
+  '/api/accounts',
+  '/api/accounts/garage',
+]);
 
 /**
  * Creates and starts the zero-dependency Tank Cricket Arena HTTP + WebSocket server.
@@ -182,8 +184,12 @@ export async function createArenaServer(options = {}) {
   const sharedDir = path.resolve(options.sharedDir || SHARED_DIR);
 
   const sandbox = createBotSandbox({
-    tickBudgetMs: options.tickBudgetMs ?? 5,
+    tickBudgetMs: options.tickBudgetMs ?? 10,
     geometryUtilsPath: path.join(sharedDir, 'geometry-utils.js'),
+  });
+
+  const store = createArenaStore({
+    storePath: options.storePath !== undefined ? options.storePath : null,
   });
 
   let boundPort = requestedPort || 3000;
@@ -209,14 +215,13 @@ export async function createArenaServer(options = {}) {
       return;
     }
 
-    // API method routing guards (GET only for reads, POST only for mutations)
+    // API method routing guards (supports GET-only, POST-only, and dual GET/POST routes)
     if (decodedPath.startsWith('/api/')) {
       const isReplayItem = decodedPath.startsWith('/api/replays/') && decodedPath !== '/api/replays/latest';
-      if (POST_ROUTES.has(decodedPath)) {
-        if (method !== 'POST') {
-          sendJson(res, 405, { ok: false, error: 'Method Not Allowed' }, { Allow: 'POST' });
-          return;
-        }
+      const isPostRoute = POST_ROUTES.has(decodedPath);
+      const isGetRoute = GET_API_ROUTES.has(decodedPath) || isReplayItem;
+
+      if (isPostRoute && method === 'POST') {
         let body;
         try {
           body = await readJsonBody(req);
@@ -234,6 +239,14 @@ export async function createArenaServer(options = {}) {
           result = room.toggleBot(body);
         } else if (decodedPath === '/api/bots/team') {
           result = room.assignBotTeam(body);
+        } else if (decodedPath === '/api/bots/inspect') {
+          result = room.inspectBot(body);
+        } else if (decodedPath === '/api/accounts/login') {
+          result = store.loginOrCreateAccount(body);
+        } else if (decodedPath === '/api/accounts/garage') {
+          result = store.saveAccountGarage(body);
+        } else if (decodedPath === '/api/accounts/pin') {
+          result = store.updateAccountPin(body);
         } else if (decodedPath === '/api/builtin/toggle') {
           result = room.toggleBuiltin(body);
         } else if (decodedPath === '/api/settings') {
@@ -249,13 +262,23 @@ export async function createArenaServer(options = {}) {
         return;
       }
 
-      if (GET_API_ROUTES.has(decodedPath) || isReplayItem) {
-        if (method !== 'GET' && method !== 'HEAD') {
-          sendJson(res, 405, { ok: false, error: 'Method Not Allowed' }, { Allow: 'GET' });
-          return;
-        }
+      if (isGetRoute && (method === 'GET' || method === 'HEAD')) {
         if (decodedPath === '/api/room') {
           sendJson(res, 200, room.getRoomState());
+          return;
+        }
+        if (decodedPath === '/api/accounts') {
+          sendJson(res, 200, { ok: true, accounts: store.listAccounts() });
+          return;
+        }
+        if (decodedPath === '/api/accounts/garage') {
+          const reqUrl = new URL(req.url || '/', 'http://localhost');
+          const accountId = reqUrl.searchParams.get('accountId') || '';
+          const sessionToken =
+            reqUrl.searchParams.get('sessionToken') ||
+            (typeof req.headers['x-session-token'] === 'string' ? req.headers['x-session-token'] : '');
+          const result = store.getAccountGarage(accountId, sessionToken);
+          sendJson(res, result.status, result.body);
           return;
         }
         if (decodedPath === '/api/replays') {
@@ -278,6 +301,19 @@ export async function createArenaServer(options = {}) {
           return;
         }
         sendJson(res, 200, replay);
+        return;
+      }
+
+      if (isPostRoute || isGetRoute) {
+        const allowed = [];
+        if (isGetRoute) allowed.push('GET');
+        if (isPostRoute) allowed.push('POST');
+        sendJson(
+          res,
+          405,
+          { ok: false, error: 'Method Not Allowed' },
+          { Allow: allowed.join(', ') }
+        );
         return;
       }
 
@@ -342,6 +378,7 @@ export async function createArenaServer(options = {}) {
 
   room = createArenaRoom({
     sandbox,
+    store,
     getLanInfo: () => getLanInfo(boundPort),
     broadcast: (payload) => wsServer.broadcastJson(payload),
     roundOverMs: options.roundOverMs,
@@ -389,6 +426,7 @@ export async function createArenaServer(options = {}) {
     }
     closed = true;
     room.dispose();
+    await store.flush();
     wsServer.close();
     if (typeof httpServer.closeAllConnections === 'function') {
       httpServer.closeAllConnections();
@@ -407,6 +445,7 @@ export async function createArenaServer(options = {}) {
     arenaUrl: `http://${localHost}:${boundPort}/arena`,
     lanInfo,
     room,
+    store,
     sandbox,
     wsServer,
     close,
@@ -419,8 +458,13 @@ const isMainEntry =
 if (isMainEntry) {
   const port = Number(process.env.PORT) || 3000;
   const host = process.env.HOST || '0.0.0.0';
+  const defaultStorePath = path.join(PROJECT_ROOT, 'data', 'arena-store.json');
+  const storePath =
+    process.env.TCA_STORE_PATH === 'memory'
+      ? null
+      : process.env.TCA_STORE_PATH || defaultStorePath;
 
-  const arenaServer = await createArenaServer({ port, host });
+  const arenaServer = await createArenaServer({ port, host, storePath });
   const { lanInfo } = arenaServer;
 
   console.log('');

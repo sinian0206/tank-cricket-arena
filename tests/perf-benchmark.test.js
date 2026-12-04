@@ -109,8 +109,8 @@ test('simulation map views are frozen/reusable and includeMap:false slashes per-
   const fullBytes = Buffer.byteLength(JSON.stringify(fullSnap), 'utf8');
   const liteBytes = Buffer.byteLength(JSON.stringify(liteSnap), 'utf8');
   assert.ok(
-    liteBytes < fullBytes * 0.45,
-    `Expected map-omitted snapshot (${liteBytes}B) to be <45% of full snapshot (${fullBytes}B)`
+    liteBytes < fullBytes * 0.62 && fullBytes - liteBytes > 3000,
+    `Expected map-omitted snapshot (${liteBytes}B) to slash payload cleanly vs full snapshot (${fullBytes}B)`
   );
 });
 

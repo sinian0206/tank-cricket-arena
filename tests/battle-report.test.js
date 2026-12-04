@@ -123,7 +123,7 @@ describe('battle-report.js isomorphic & structure', () => {
   });
 });
 
-describe('battle-report.js all 12 insight rules & boundaries', () => {
+describe('battle-report.js all 11 insight rules & boundaries', () => {
   const seenCodes = new Set();
 
   function assertInsightPresent(report, code, expectedSeverity) {
@@ -145,7 +145,7 @@ describe('battle-report.js all 12 insight rules & boundaries', () => {
     return match;
   }
 
-  it('triggers SELF_KILL, DIED_TO_RICOCHET, DIED_TO_DIRECT_SHOT, DIED_TO_MINE, DIED_IN_SUDDEN_DEATH', () => {
+  it('triggers SELF_KILL, DIED_TO_RICOCHET, DIED_TO_DIRECT_SHOT, DIED_IN_SUDDEN_DEATH', () => {
     const selfKillReport = buildBattleReport({
       result: makeBaseResult({
         selfKills: 1,
@@ -197,22 +197,6 @@ describe('battle-report.js all 12 insight rules & boundaries', () => {
       focusBotId: 'draft-player',
     });
     assertInsightPresent(directReport, 'DIED_TO_DIRECT_SHOT', 'warn');
-
-    const mineReport = buildBattleReport({
-      result: makeBaseResult({
-        deathCause: {
-          cause: 'mine',
-          killerId: 'builtin-camper',
-          killerName: '转角老六',
-          selfKill: false,
-          bounces: 0,
-          weapon: 'MINE',
-          tick: 600,
-        },
-      }),
-      focusBotId: 'draft-player',
-    });
-    assertInsightPresent(mineReport, 'DIED_TO_MINE', 'warn');
 
     const sdReport = buildBattleReport({
       result: makeBaseResult({
@@ -350,7 +334,7 @@ describe('battle-report.js all 12 insight rules & boundaries', () => {
     });
     assert.equal(benchOkReport.insights.some((i) => i.code === 'BENCH_LOW_WIN_RATE'), false);
 
-    assert.equal(seenCodes.size, 12, 'All 12 required insight codes must be verified');
+    assert.equal(seenCodes.size, 11, 'All 11 required insight codes must be verified');
   });
 });
 

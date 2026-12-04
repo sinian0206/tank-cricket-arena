@@ -1,11 +1,20 @@
 import { attachNumericParamGuard, initAllNumericParamGuards } from './input-guards.js';
 import { setupDialog, openModalDialog } from './dialog-utils.js';
-import { createTacticalRenderer } from './tactical-renderer.js';
+import { createTacticalRenderer, renderTankPreviewIcon } from './tactical-renderer.js';
 import { initTabs } from './tabs-utils.js';
 import { initThemeToggle } from './theme-utils.js';
 import { STARTER_TEMPLATES, BUILTIN_BOTS, buildAiPromptText } from '/shared/builtin-bots.js';
 import { buildBattleReport, formatReportForAi } from '/shared/battle-report.js';
 import { UTILS_SPEC, STATE_SCHEMA, RULES_DOC } from '/shared/bot-api-spec.js';
+import {
+  TANK_CHASSIS_STYLES,
+  TANK_TREAD_STYLES,
+  CURATED_TANK_LIVERIES,
+  normalizeChassisStyle,
+  normalizeTreadStyle,
+  formatBotShortId,
+  computeTankContentSignature,
+} from '/shared/factions.js';
 import {
   loadGarage,
   saveGarage,
@@ -16,13 +25,20 @@ import {
   updateSlot,
   setActiveSlot,
   reconcileGarageWithRoom,
+  hydrateGarageFromAccount,
+  openInspectedBotInGarage,
   serializeSlotToJsFile,
   parseJsFileToSlotPatch,
+  findDuplicateNameConflict,
+  hasUnsyncedLocalChanges,
 } from './garage-store.js';
 
 const STORAGE_KEYS = {
   walletId: 'tca_wallet_id_v1',
   walletName: 'tca_wallet_name_v1',
+  accountId: 'tca_account_id_v1',
+  accountToken: 'tca_account_token_v1',
+  accountName: 'tca_account_name_v1',
   nameOnly: 'tank_cricket_name_only',
   sparringScale: 'tca_sparring_scale_v1',
   sparringMapStyle: 'tca_sparring_map_style_v1',
@@ -40,15 +56,61 @@ const VALID_SPARRING_MAP_STYLES = new Set([
   'open_brawl',
   'random',
 ]);
+const LEGACY_MAP_THEME_MIGRATION = Object.freeze({
+  slate: 'ivory',
+  blueprint: 'drafting',
+  forest: 'olive',
+  monochrome: 'obsidian',
+});
 const VALID_SPARRING_MAP_THEMES = new Set([
   'auto',
-  'slate',
+  'ivory',
   'sandstone',
-  'blueprint',
+  'olive',
+  'drafting',
   'concrete',
-  'forest',
-  'monochrome',
+  'obsidian',
 ]);
+
+const WEAPON_LABELS = {
+  NORMAL: '主炮',
+  SHIELD: '护盾',
+  SCATTER: '散弹',
+  LASER: '四跳蓄力激光',
+  HOMING: '追踪导弹',
+  OVERDRIVE: '涡轮过载',
+  EMP: '电磁冲击',
+  AMMO_BOX: '弹药箱',
+  CLOAK: '光学迷彩',
+  SHOCKWAVE: '斥力脉冲',
+  BREACHER: '破甲高爆弹',
+};
+
+const CHASSIS_STYLE_LABELS = Object.freeze(
+  Object.assign(
+    { auto: '自动分配' },
+    ...TANK_CHASSIS_STYLES.map((item) => ({ [item.id]: item.name }))
+  )
+);
+const CONCRETE_CHASSIS_STYLES = Object.freeze(TANK_CHASSIS_STYLES.map((item) => item.id));
+
+const TREAD_STYLE_LABELS = Object.freeze(
+  Object.assign(
+    { auto: '自动分配' },
+    ...TANK_TREAD_STYLES.map((item) => ({ [item.id]: item.name }))
+  )
+);
+const CONCRETE_TREAD_STYLES = Object.freeze(TANK_TREAD_STYLES.map((item) => item.id));
+
+const HEX_COLOR_RE = /^#[0-9a-fA-F]{6}$/;
+const DEFAULT_BARREL_DISPLAY_COLOR = '#3c4240';
+const RANDOM_LIVERY_PALETTES = CURATED_TANK_LIVERIES;
+
+function normalizeOptionalHexColor(value) {
+  if (typeof value !== 'string') return '';
+  const clean = value.trim().toLowerCase();
+  return HEX_COLOR_RE.test(clean) ? clean : '';
+}
 
 const PHASE_LABELS = {
   LOBBY: '大厅待机',
@@ -86,14 +148,19 @@ const garageDeployAllBtn = document.getElementById('garage-deploy-all-btn');
 const garageSlotsList = document.getElementById('garage-slots-list');
 
 const botNameInput = document.getElementById('bot-name');
+const botNameConflictHint = document.getElementById('bot-name-conflict-hint');
 const botAuthorInput = document.getElementById('bot-author');
+const botChassisStyleSelect = document.getElementById('bot-chassis-style');
+const botTreadStyleSelect = document.getElementById('bot-tread-style');
+const randomStyleBtn = document.getElementById('random-style-btn');
 const botTeamSelect = document.getElementById('bot-team-select');
 const botIntroInput = document.getElementById('bot-intro-taunt');
 const botKillInput = document.getElementById('bot-kill-taunt');
 const botColorInput = document.getElementById('bot-color');
-const botColorHex = document.getElementById('bot-color-hex');
-const botAccentInput = document.getElementById('bot-accent-color');
-const botAccentHex = document.getElementById('bot-accent-hex');
+const botAccentInput = document.getElementById('bot-accent');
+const botBarrelColorInput = document.getElementById('bot-barrel-color');
+const botBulletColorInput = document.getElementById('bot-bullet-color');
+const botTreadColorInput = document.getElementById('bot-tread-color');
 const botCodeInput = document.getElementById('bot-code');
 const codeLineGutter = document.getElementById('code-line-gutter');
 const editorCursorPos = document.getElementById('editor-cursor-pos');
@@ -142,6 +209,23 @@ const benchmarkProgressText = document.getElementById('benchmark-progress-text')
 const benchmarkSummaryPanel = document.getElementById('benchmark-summary-panel');
 const copyReportForAiBtn = document.getElementById('copy-report-for-ai-btn');
 const copyReportFeedback = document.getElementById('copy-report-feedback');
+const openAccountBtn = document.getElementById('open-account-btn');
+const accountHeaderName = document.getElementById('account-header-name');
+const accountSyncBadge = document.getElementById('account-sync-badge');
+const accountDialog = document.getElementById('account-dialog');
+const accountDialogStatus = document.getElementById('account-dialog-status');
+const accountListGrid = document.getElementById('account-list-grid');
+const refreshAccountsBtn = document.getElementById('refresh-accounts-btn');
+const accountLoginForm = document.getElementById('account-login-form');
+const accountUsernameInput = document.getElementById('account-username-input');
+const accountPinInput = document.getElementById('account-pin-input');
+const accountActiveControls = document.getElementById('account-active-controls');
+const accountNewPinInput = document.getElementById('account-new-pin-input');
+const accountSavePinBtn = document.getElementById('account-save-pin-btn');
+const accountRestoreNowBtn = document.getElementById('account-restore-now-btn');
+const accountSyncNowBtn = document.getElementById('account-sync-now-btn');
+const accountLogoutBtn = document.getElementById('account-logout-btn');
+
 const openPromptBtn = document.getElementById('open-prompt-btn');
 const openApiBtn = document.getElementById('open-api-btn');
 const aiPromptPreview = document.getElementById('ai-prompt-preview');
@@ -169,11 +253,20 @@ const renderer = createTacticalRenderer(sparringCanvas, {
 initTabs(workbenchTabsEl);
 initThemeToggle(themeToggleBtn);
 
-// Multi-tank garage state
+// Multi-tank garage & persistent host account state
 let garageState = null;
 let roomMetaBySlotId = Object.create(null);
+let lastRoomBots = [];
 let lastGarageStripSignature = '';
 let isBulkDeploying = false;
+
+let activeAccount = null; // { accountId, username, hasPin, sessionToken }
+let hostAccountsCatalog = [];
+let accountSyncTimer = null;
+let accountSyncInFlight = false;
+let accountSyncPending = false;
+let accountSyncPromise = null;
+let sessionExpiredUsername = '';
 
 // Editor runtime state
 let cachedLineCount = 0;
@@ -194,6 +287,7 @@ let sparringAutoFilledBuiltin = false;
 let activeSparringMode = 'vs_builtin';
 let watchdogTimerId = null;
 let rafId = null;
+let appearanceRestartTimer = null;
 
 let lastFrameTime = 0;
 let tickAccumulatorMs = 0;
@@ -290,28 +384,102 @@ function setDirtyText(el, text) {
   }
 }
 
+function getLiveRoomBotNames() {
+  return Array.isArray(lastRoomBots)
+    ? lastRoomBots.map((b) => (typeof b?.name === 'string' ? b.name : '')).filter(Boolean)
+    : [];
+}
+
 /**
- * Resolves display status metadata for a garage slot using both local state and live LAN telemetry.
+ * Resolves display status metadata for a garage slot using local dirty-tracking,
+ * duplicate-name detection, and live LAN telemetry.
  *
  * @param {object} slot
- * @returns {{ key: 'deployed' | 'pending' | 'benched' | 'draft', label: string, isDeployed: boolean, isEnabled: boolean }}
+ * @returns {{
+ *   key: 'duplicate' | 'deployed' | 'dirty' | 'pending' | 'benched' | 'draft',
+ *   label: string,
+ *   shortId: string,
+ *   isDeployed: boolean,
+ *   isEnabled: boolean,
+ *   isDirty: boolean,
+ *   conflict: object
+ * }}
  */
 function getSlotStatusInfo(slot) {
   const isDeployed = Boolean(slot?.remoteBotId);
+  const shortId = isDeployed ? formatBotShortId(slot.remoteBotId) : '';
   const liveMeta = slot ? roomMetaBySlotId[slot.slotId] || null : null;
   const isEnabled = liveMeta ? liveMeta.enabled !== false : slot?.enabled !== false;
   const isPending = Boolean(isDeployed && liveMeta?.hasPendingCode);
+  const isDirty = Boolean(isDeployed && hasUnsyncedLocalChanges(slot));
+  const conflict = slot
+    ? findDuplicateNameConflict(garageState, slot.slotId, slot.name, lastRoomBots)
+    : { conflict: false };
 
+  if (conflict.conflict) {
+    return {
+      key: 'duplicate',
+      label: '⚠ 重名',
+      shortId,
+      isDeployed,
+      isEnabled,
+      isDirty,
+      conflict,
+    };
+  }
   if (!isDeployed) {
-    return { key: 'draft', label: '○ 草稿', isDeployed: false, isEnabled: true };
+    return {
+      key: 'draft',
+      label: '○ 未上场',
+      shortId: '',
+      isDeployed: false,
+      isEnabled: true,
+      isDirty: false,
+      conflict,
+    };
   }
   if (isPending) {
-    return { key: 'pending', label: '⏳ 热更', isDeployed: true, isEnabled };
+    return {
+      key: 'pending',
+      label: '⏳ 待热更',
+      shortId,
+      isDeployed: true,
+      isEnabled,
+      isDirty,
+      conflict,
+    };
+  }
+  if (isDirty) {
+    return {
+      key: 'dirty',
+      label: '▲ 待更新',
+      shortId,
+      isDeployed: true,
+      isEnabled,
+      isDirty: true,
+      conflict,
+    };
   }
   if (!isEnabled) {
-    return { key: 'benched', label: '⏸ 休战', isDeployed: true, isEnabled: false };
+    return {
+      key: 'benched',
+      label: '⏸ 休战',
+      shortId,
+      isDeployed: true,
+      isEnabled: false,
+      isDirty: false,
+      conflict,
+    };
   }
-  return { key: 'deployed', label: '● 上场', isDeployed: true, isEnabled: true };
+  return {
+    key: 'deployed',
+    label: '● 已上场',
+    shortId,
+    isDeployed: true,
+    isEnabled: true,
+    isDirty: false,
+    conflict,
+  };
 }
 
 /**
@@ -338,15 +506,22 @@ function renderGarageStrip(force = false) {
       }
     }
     const displayName = (slot.name || '').trim() || '未命名坦克';
+    const styleKey = normalizeChassisStyle(slot.chassisStyle);
+    const treadKey = normalizeTreadStyle(slot.treadStyle);
     sigParts.push(
-      `${slot.slotId}|${displayName}|${slot.color}|${slot.accentColor}|${st.key}|${st.isDeployed ? 1 : 0}|${st.isEnabled ? 1 : 0}`
+      `${slot.slotId}|${displayName}|${slot.color}|${slot.accentColor}|${styleKey}|${treadKey}|${slot.barrelColor || ''}|${slot.bulletColor || ''}|${slot.treadColor || ''}|${st.key}|${st.shortId}|${st.isDeployed ? 1 : 0}|${st.isEnabled ? 1 : 0}|${st.isDirty ? 1 : 0}`
     );
   }
 
+  const dirtyCount = slots.filter((s) => getSlotStatusInfo(s).isDirty).length;
   const benchedCount = deployedCount - activeDeployedCount;
-  const badgeText = benchedCount > 0
-    ? `${slots.length} 辆 · ${activeDeployedCount} 辆已上场 (${benchedCount} 休战)`
-    : `${slots.length} 辆 · ${deployedCount} 辆已上场`;
+  const statusNotes = [];
+  if (dirtyCount > 0) statusNotes.push(`${dirtyCount} 待更新`);
+  if (benchedCount > 0) statusNotes.push(`${benchedCount} 休战`);
+  const badgeText =
+    statusNotes.length > 0
+      ? `${slots.length} 辆 · ${activeDeployedCount} 辆已上场 (${statusNotes.join(' · ')})`
+      : `${slots.length} 辆 · ${deployedCount} 辆已上场`;
   setDirtyText(garageCountBadge, badgeText);
 
   const nextSignature = sigParts.join('\n');
@@ -367,8 +542,12 @@ function renderGarageStrip(force = false) {
     card.dataset.slotId = slot.slotId;
     card.dataset.active = isActive ? 'true' : 'false';
     card.dataset.state = st.key;
-    card.style.setProperty('--slot-color', slot.color || '#22c55e');
-    card.style.setProperty('--slot-accent', slot.accentColor || '#bef264');
+    card.style.setProperty('--slot-color', slot.color || '#2f6f4e');
+    card.style.setProperty('--slot-accent', slot.accentColor || '#8fbc94');
+
+    const styleKey = normalizeChassisStyle(slot.chassisStyle);
+    const treadKey = normalizeTreadStyle(slot.treadStyle);
+    const styleSuffix = styleKey !== 'auto' ? ` · ${CHASSIS_STYLE_LABELS[styleKey]}` : '';
 
     const selectBtn = document.createElement('button');
     selectBtn.type = 'button';
@@ -376,11 +555,26 @@ function renderGarageStrip(force = false) {
     selectBtn.dataset.action = 'select';
     selectBtn.dataset.slotId = slot.slotId;
     selectBtn.setAttribute('aria-pressed', isActive ? 'true' : 'false');
-    selectBtn.title = `${displayName}（${st.label}）`;
+    selectBtn.title = `点击编辑「${displayName}」（${st.label} · 型号：${CHASSIS_STYLE_LABELS[styleKey]} · 印迹：${TREAD_STYLE_LABELS[treadKey]}）`;
 
-    const dot = document.createElement('span');
-    dot.className = 'garage-slot-dot';
-    dot.setAttribute('aria-hidden', 'true');
+    const thumbCanvas = document.createElement('canvas');
+    thumbCanvas.className = 'garage-slot-thumb';
+    thumbCanvas.width = 96;
+    thumbCanvas.height = 68;
+    thumbCanvas.setAttribute('aria-hidden', 'true');
+    const thumbCtx = thumbCanvas.getContext('2d');
+    if (thumbCtx) {
+      const displayColors = deriveDisplayColors(slot);
+      renderTankPreviewIcon(thumbCtx, 96, 68, {
+        id: slot.slotId,
+        chassisStyle: styleKey,
+        color: displayColors.color,
+        accentColor: displayColors.accentColor,
+        barrelColor: displayColors.barrelColor,
+        hullAngle: -0.26,
+        turretAngle: -0.02,
+      });
+    }
 
     const info = document.createElement('span');
     info.className = 'garage-slot-info';
@@ -392,13 +586,27 @@ function renderGarageStrip(force = false) {
     const statusEl = document.createElement('span');
     statusEl.className = 'garage-slot-status';
     statusEl.dataset.status = st.key;
-    statusEl.textContent = st.label;
+    const idSuffix = st.shortId ? ` ${st.shortId}` : '';
+    statusEl.textContent = `${st.label}${idSuffix}${styleSuffix}`;
 
     info.append(nameEl, statusEl);
-    selectBtn.append(dot, info);
+    selectBtn.append(thumbCanvas, info);
     card.appendChild(selectBtn);
 
-    if (st.isDeployed) {
+    const actionsCol = document.createElement('div');
+    actionsCol.className = 'garage-slot-card-actions';
+
+    if (st.key === 'dirty') {
+      const quickUpdateBtn = document.createElement('button');
+      quickUpdateBtn.type = 'button';
+      quickUpdateBtn.className = 'garage-slot-toggle';
+      quickUpdateBtn.dataset.action = 'deploy';
+      quickUpdateBtn.dataset.slotId = slot.slotId;
+      quickUpdateBtn.textContent = '↻';
+      quickUpdateBtn.title = `覆盖更新线上坦克「${displayName}」(${st.shortId})`;
+      quickUpdateBtn.setAttribute('aria-label', `更新线上坦克 ${displayName}`);
+      actionsCol.appendChild(quickUpdateBtn);
+    } else if (st.isDeployed) {
       const toggleBtn = document.createElement('button');
       toggleBtn.type = 'button';
       toggleBtn.className = 'garage-slot-toggle';
@@ -410,8 +618,19 @@ function renderGarageStrip(force = false) {
         'aria-label',
         st.isEnabled ? `暂停 ${displayName} 出战` : `让 ${displayName} 重新上场`
       );
-      card.appendChild(toggleBtn);
+      actionsCol.appendChild(toggleBtn);
+    } else {
+      const quickDeployBtn = document.createElement('button');
+      quickDeployBtn.type = 'button';
+      quickDeployBtn.className = 'garage-slot-toggle';
+      quickDeployBtn.dataset.action = 'deploy';
+      quickDeployBtn.dataset.slotId = slot.slotId;
+      quickDeployBtn.textContent = '↑';
+      quickDeployBtn.title = `首次部署「${displayName}」上场`;
+      quickDeployBtn.setAttribute('aria-label', `部署 ${displayName} 上场`);
+      actionsCol.appendChild(quickDeployBtn);
     }
+    card.appendChild(actionsCol);
 
     frag.appendChild(card);
   }
@@ -442,7 +661,32 @@ function updateFooterControls() {
   if (!active) return;
 
   const st = getSlotStatusInfo(active);
-  setDirtyText(submitBotBtn, st.isDeployed ? '热更新到局域网赛场' : '部署到局域网赛场');
+  const hasConflict = Boolean(st.conflict?.conflict);
+
+  if (botNameInput) {
+    botNameInput.dataset.conflict = hasConflict ? 'true' : 'false';
+  }
+  if (botNameConflictHint) {
+    botNameConflictHint.hidden = !hasConflict;
+    if (hasConflict) {
+      const scopeLabel = st.conflict.scope === 'garage' ? '与车库另一辆重名' : '与赛场坦克重名';
+      setDirtyText(botNameConflictHint, `⚠ 禁止同名（${scopeLabel}）`);
+    }
+  }
+
+  submitBotBtn.disabled = hasConflict;
+  if (hasConflict) {
+    setDirtyText(submitBotBtn, '名称重复（请先改名）');
+  } else if (st.isDeployed && st.isDirty) {
+    setDirtyText(submitBotBtn, `覆盖更新线上坦克 (${st.shortId})`);
+  } else if (st.isDeployed) {
+    setDirtyText(submitBotBtn, `热更新线上坦克 (${st.shortId})`);
+  } else {
+    setDirtyText(submitBotBtn, '首次部署上场');
+  }
+  submitBotBtn.title = st.isDeployed
+    ? `直接覆盖更新赛场上已绑定的原车「${active.name}」(${st.shortId})，不会新建同名坦克`
+    : `将当前车库槽位「${active.name}」作为一台新坦克部署到局域网赛场`;
 
   toggleSlotEnabledBtn.hidden = !st.isDeployed;
   if (st.isDeployed) {
@@ -565,17 +809,100 @@ function applyCodeIndentation(isOutdent) {
 }
 
 /**
- * Syncs live header preview badge and hex labels without mutating storage.
+ * Derives valid `#rrggbb` display values for all 5 color pickers, substituting clean defaults
+ * whenever optional colors (`barrelColor`, `bulletColor`, `treadColor`) are stored as `''` (auto).
+ *
+ * @param {{ color?: string, accentColor?: string, barrelColor?: string, bulletColor?: string, treadColor?: string }} source
+ * @returns {{ color: string, accentColor: string, barrelColor: string, bulletColor: string, treadColor: string }}
+ */
+function deriveDisplayColors(source = {}) {
+  const color = normalizeOptionalHexColor(source.color) || '#2f6f4e';
+  const accentColor = normalizeOptionalHexColor(source.accentColor) || '#8fbc94';
+  const barrelColor = normalizeOptionalHexColor(source.barrelColor) || DEFAULT_BARREL_DISPLAY_COLOR;
+  const bulletColor = normalizeOptionalHexColor(source.bulletColor) || '#c93424';
+  const treadColor = normalizeOptionalHexColor(source.treadColor) || accentColor || color;
+  return { color, accentColor, barrelColor, bulletColor, treadColor };
+}
+
+/**
+ * Reads all 2D tank visual customization fields from the current form controls.
+ * Preserves `''` (auto) for optional color pickers until the user explicitly chooses a color.
+ *
+ * @returns {{
+ *   color: string,
+ *   accentColor: string,
+ *   chassisStyle: string,
+ *   treadStyle: string,
+ *   barrelColor: string,
+ *   bulletColor: string,
+ *   treadColor: string
+ * }}
+ */
+function getActiveAppearanceFields() {
+  const color = normalizeOptionalHexColor(botColorInput?.value) || '#22c55e';
+  const accentColor = normalizeOptionalHexColor(botAccentInput?.value) || '#bef264';
+  const chassisStyle = normalizeChassisStyle(botChassisStyleSelect?.value);
+  const treadStyle = normalizeTreadStyle(botTreadStyleSelect?.value);
+  const barrelColor = botBarrelColorInput?.dataset.custom === 'true'
+    ? normalizeOptionalHexColor(botBarrelColorInput.value)
+    : '';
+  const bulletColor = botBulletColorInput?.dataset.custom === 'true'
+    ? normalizeOptionalHexColor(botBulletColorInput.value)
+    : '';
+  const treadColor = botTreadColorInput?.dataset.custom === 'true'
+    ? normalizeOptionalHexColor(botTreadColorInput.value)
+    : '';
+  return {
+    color,
+    accentColor,
+    chassisStyle,
+    treadStyle,
+    barrelColor,
+    bulletColor,
+    treadColor,
+  };
+}
+
+/**
+ * Syncs live header preview badge and swatch tooltip metadata without mutating storage.
  */
 function syncPreviewBadges() {
   const name = botNameInput.value.trim() || '我的小蛐蛐';
-  const color = botColorInput.value || '#22c55e';
-  const accentColor = botAccentInput.value || '#bef264';
+  const fields = getActiveAppearanceFields();
+  const display = deriveDisplayColors(fields);
+
+  // Keep auto optional pickers visually synced with body/accent when not explicitly overridden.
+  if (botBarrelColorInput && botBarrelColorInput.dataset.custom !== 'true' && botBarrelColorInput.value !== display.barrelColor) {
+    botBarrelColorInput.value = display.barrelColor;
+  }
+  if (botBulletColorInput && botBulletColorInput.dataset.custom !== 'true' && botBulletColorInput.value !== display.bulletColor) {
+    botBulletColorInput.value = display.bulletColor;
+  }
+  if (botTreadColorInput && botTreadColorInput.dataset.custom !== 'true' && botTreadColorInput.value !== display.treadColor) {
+    botTreadColorInput.value = display.treadColor;
+  }
 
   setDirtyText(tankPreviewBadge, name);
-  tankPreviewBadge.style.setProperty('--badge-bg', color);
-  setDirtyText(botColorHex, color);
-  setDirtyText(botAccentHex, accentColor);
+  tankPreviewBadge.style.setProperty('--badge-bg', display.color);
+
+  const chipSpecs = [
+    { input: botColorInput, label: '车身颜色', hex: display.color, isAuto: false },
+    { input: botAccentInput, label: '装甲高光', hex: display.accentColor, isAuto: false },
+    { input: botBarrelColorInput, label: '炮管颜色', hex: display.barrelColor, isAuto: !fields.barrelColor },
+    { input: botBulletColorInput, label: '炮弹颜色', hex: display.bulletColor, isAuto: !fields.bulletColor },
+    { input: botTreadColorInput, label: '拖尾颜色', hex: display.treadColor, isAuto: !fields.treadColor },
+  ];
+  for (let i = 0; i < chipSpecs.length; i++) {
+    const spec = chipSpecs[i];
+    const chip = spec.input?.closest?.('.color-swatch-chip');
+    if (chip) {
+      const nextTitle = `${spec.label} (${spec.hex}${spec.isAuto ? ' · 自动' : ''})`;
+      if (chip.title !== nextTitle) {
+        chip.title = nextTitle;
+      }
+      chip.dataset.auto = spec.isAuto ? 'true' : 'false';
+    }
+  }
 }
 
 /**
@@ -587,17 +914,26 @@ function syncDraftPreviewAndSave() {
   const active = getActiveSlot(garageState);
   if (!active) return;
 
+  const appearance = getActiveAppearanceFields();
   garageState = updateSlot(garageState, active.slotId, {
     name: botNameInput.value,
     author: botAuthorInput.value,
+    team: botTeamSelect ? botTeamSelect.value || '' : active.team || '',
+    chassisStyle: appearance.chassisStyle,
+    treadStyle: appearance.treadStyle,
+    color: appearance.color,
+    accentColor: appearance.accentColor,
+    barrelColor: appearance.barrelColor,
+    bulletColor: appearance.bulletColor,
+    treadColor: appearance.treadColor,
     introTaunt: botIntroInput.value,
     killTaunt: botKillInput.value,
-    color: botColorInput.value || '#22c55e',
-    accentColor: botAccentInput.value || '#bef264',
     code: botCodeInput.value,
   });
   saveGarage(localStorage, garageState);
   renderGarageStrip(false);
+  updateFooterControls();
+  scheduleHostGarageSync(false);
 }
 
 /**
@@ -608,12 +944,38 @@ function hydrateEditorFromActiveSlot() {
   const slot = getActiveSlot(garageState);
   if (!slot) return;
 
+  const storedBarrel = normalizeOptionalHexColor(slot.barrelColor);
+  const storedBullet = normalizeOptionalHexColor(slot.bulletColor);
+  const storedTread = normalizeOptionalHexColor(slot.treadColor);
+  const display = deriveDisplayColors(slot);
+
   botNameInput.value = slot.name || '';
   botAuthorInput.value = slot.author || '';
+  if (botChassisStyleSelect) {
+    botChassisStyleSelect.value = normalizeChassisStyle(slot.chassisStyle);
+  }
+  if (botTreadStyleSelect) {
+    botTreadStyleSelect.value = normalizeTreadStyle(slot.treadStyle);
+  }
+  if (botTeamSelect) {
+    botTeamSelect.value = typeof slot.team === 'string' ? slot.team : '';
+  }
   botIntroInput.value = slot.introTaunt || '';
   botKillInput.value = slot.killTaunt || '';
-  botColorInput.value = slot.color || '#22c55e';
-  botAccentInput.value = slot.accentColor || '#bef264';
+  botColorInput.value = display.color;
+  botAccentInput.value = display.accentColor;
+  if (botBarrelColorInput) {
+    botBarrelColorInput.dataset.custom = storedBarrel ? 'true' : 'false';
+    botBarrelColorInput.value = display.barrelColor;
+  }
+  if (botBulletColorInput) {
+    botBulletColorInput.dataset.custom = storedBullet ? 'true' : 'false';
+    botBulletColorInput.value = display.bulletColor;
+  }
+  if (botTreadColorInput) {
+    botTreadColorInput.dataset.custom = storedTread ? 'true' : 'false';
+    botTreadColorInput.value = display.treadColor;
+  }
   botCodeInput.value = slot.code || '';
   botCodeInput.scrollTop = 0;
 
@@ -622,6 +984,654 @@ function hydrateEditorFromActiveSlot() {
   syncPreviewBadges();
   updateFooterControls();
   renderGarageStrip(false);
+  syncLeaderboardEditingHighlight();
+}
+
+function syncLeaderboardEditingHighlight() {
+  if (!tankLeaderboardEl || !garageState) return;
+  const active = getActiveSlot(garageState);
+  const activeRemoteId = active?.remoteBotId || null;
+  const rows = tankLeaderboardEl.querySelectorAll('.remote-bot-row[data-bot-id]');
+  for (const row of rows) {
+    const botId = row.dataset.botId;
+    const isEditing = Boolean(activeRemoteId && botId === activeRemoteId);
+    row.dataset.editing = isEditing ? 'true' : 'false';
+    const btn = row.querySelector('button.edit-remote-bot-btn');
+    if (btn) {
+      const isMine = Boolean(
+        garageState.slots.some((s) => s.remoteBotId === botId) ||
+          lastRoomBots.some((b) => b.id === botId && activeAccount?.accountId && b.accountId === activeAccount.accountId)
+      );
+      btn.textContent = isEditing ? '已载入' : isMine ? '编辑/更新' : '克隆代码';
+    }
+  }
+}
+
+/**
+ * Immediately reflects appearance edits on the live 2D canvas and syncs the sparring worker
+ * smoothly (debounced during continuous color-picker drags, immediate on select/commit/random).
+ *
+ * @param {boolean} [immediateRestart=false]
+ */
+function applyLiveAppearanceToPreview(immediateRestart = false) {
+  const appearance = getActiveAppearanceFields();
+  const snap = lastFrameMsg?.snapshot;
+  if (snap && Array.isArray(snap.tanks)) {
+    const activeSlotId = garageState?.activeSlotId || '';
+    const targetTank = snap.tanks.find(
+      (t) => t.id === 'draft-player' || (activeSparringMode === 'garage_brawl' && t.id === activeSlotId)
+    );
+    if (targetTank) {
+      targetTank.color = appearance.color;
+      targetTank.accent = appearance.accentColor;
+      targetTank.accentColor = appearance.accentColor;
+      targetTank.barrelColor = appearance.barrelColor;
+      targetTank.bulletColor = appearance.bulletColor;
+      targetTank.treadColor = appearance.treadColor;
+      if (appearance.chassisStyle !== 'auto') {
+        targetTank.chassisStyle = appearance.chassisStyle;
+      }
+      if (appearance.treadStyle !== 'auto') {
+        targetTank.treadStyle = appearance.treadStyle;
+      }
+      renderer.pushSnapshot(snap, {
+        immediate: true,
+        suppressEvents: true,
+        debugDraws: lastFrameMsg.debugDraws,
+      });
+      renderer.renderFrame(performance.now(), getSparringViewOpts());
+    }
+  }
+
+  if (appearanceRestartTimer !== null) {
+    clearTimeout(appearanceRestartTimer);
+    appearanceRestartTimer = null;
+  }
+
+  if (immediateRestart) {
+    restartSparring(false);
+    return;
+  }
+
+  appearanceRestartTimer = setTimeout(() => {
+    appearanceRestartTimer = null;
+    restartSparring(false);
+  }, 160);
+}
+
+/**
+ * Picks a fresh, distinct 2D chassis style, tread trail style, and coordinated 5-color livery.
+ */
+function randomizeTankAppearance() {
+  const pickDistinct = (list, currentVal) => {
+    if (list.length <= 1) return list[0];
+    const pool = list.filter((item) => item !== currentVal);
+    return pool[Math.floor(Math.random() * pool.length)];
+  };
+
+  const nextChassis = pickDistinct(CONCRETE_CHASSIS_STYLES, normalizeChassisStyle(botChassisStyleSelect?.value));
+  const nextTread = pickDistinct(CONCRETE_TREAD_STYLES, normalizeTreadStyle(botTreadStyleSelect?.value));
+  const currentColor = normalizeOptionalHexColor(botColorInput?.value);
+  const palettePool = RANDOM_LIVERY_PALETTES.filter((p) => p.color !== currentColor);
+  const livery = (palettePool.length > 0 ? palettePool : RANDOM_LIVERY_PALETTES)[
+    Math.floor(Math.random() * (palettePool.length > 0 ? palettePool.length : RANDOM_LIVERY_PALETTES.length))
+  ];
+
+  if (botChassisStyleSelect) botChassisStyleSelect.value = nextChassis;
+  if (botTreadStyleSelect) botTreadStyleSelect.value = nextTread;
+  if (botColorInput) botColorInput.value = livery.color;
+  if (botAccentInput) botAccentInput.value = livery.accentColor;
+  if (botBarrelColorInput) {
+    botBarrelColorInput.dataset.custom = 'true';
+    botBarrelColorInput.value = livery.barrelColor;
+  }
+  if (botBulletColorInput) {
+    botBulletColorInput.dataset.custom = 'true';
+    botBulletColorInput.value = livery.bulletColor;
+  }
+  if (botTreadColorInput) {
+    botTreadColorInput.dataset.custom = 'true';
+    botTreadColorInput.value = livery.treadColor;
+  }
+
+  syncDraftPreviewAndSave();
+  applyLiveAppearanceToPreview(true);
+  setBanner(
+    uploadStatusEl,
+    `已随机切换 2D 涂装：${CHASSIS_STYLE_LABELS[nextChassis]} · ${TREAD_STYLE_LABELS[nextTread]}。`,
+    'neutral'
+  );
+}
+
+/**
+ * Persists or clears the active host account session credentials in `localStorage`.
+ */
+function persistAccountSession(account) {
+  activeAccount = account || null;
+  try {
+    if (activeAccount?.accountId) {
+      localStorage.setItem(STORAGE_KEYS.accountId, activeAccount.accountId);
+      localStorage.setItem(STORAGE_KEYS.accountName, activeAccount.username || '');
+      if (activeAccount.sessionToken) {
+        localStorage.setItem(STORAGE_KEYS.accountToken, activeAccount.sessionToken);
+      }
+    } else {
+      localStorage.removeItem(STORAGE_KEYS.accountId);
+      localStorage.removeItem(STORAGE_KEYS.accountToken);
+      localStorage.removeItem(STORAGE_KEYS.accountName);
+    }
+  } catch {
+    // Ignore storage access errors.
+  }
+  renderAccountHeader();
+}
+
+/**
+ * Updates the top studio header account pill and sync status badge.
+ *
+ * @param {'local' | 'syncing' | 'synced' | 'offline'} [syncState]
+ */
+function renderAccountHeader(syncState) {
+  if (!openAccountBtn) return;
+  const signedIn = Boolean(activeAccount?.accountId);
+  openAccountBtn.dataset.signedIn = signedIn ? 'true' : 'false';
+  openAccountBtn.dataset.attention = !signedIn && hostAccountsCatalog.length > 0 ? 'true' : 'false';
+
+  if (signedIn) {
+    setDirtyText(accountHeaderName, `账户: ${activeAccount.username}`);
+    const mode = syncState || 'synced';
+    if (mode === 'syncing') {
+      setDirtyText(accountSyncBadge, '同步中');
+      accountSyncBadge.className = 'badge badge-warning';
+    } else if (mode === 'offline') {
+      setDirtyText(accountSyncBadge, '待同步');
+      accountSyncBadge.className = 'badge badge-muted';
+    } else {
+      setDirtyText(accountSyncBadge, '主机已存');
+      accountSyncBadge.className = 'badge badge-success';
+    }
+  } else if (sessionExpiredUsername) {
+    setDirtyText(accountHeaderName, `重新登录: ${sessionExpiredUsername}`);
+    setDirtyText(accountSyncBadge, '需口令');
+    accountSyncBadge.className = 'badge badge-warning';
+  } else {
+    setDirtyText(
+      accountHeaderName,
+      hostAccountsCatalog.length > 0
+        ? `登录主机账户 (${hostAccountsCatalog.length})`
+        : '主机账户: 登录'
+    );
+    setDirtyText(accountSyncBadge, hostAccountsCatalog.length > 0 ? '点此登录' : '本地');
+    accountSyncBadge.className = hostAccountsCatalog.length > 0 ? 'badge badge-accent' : 'badge badge-muted';
+  }
+
+  if (accountActiveControls) {
+    accountActiveControls.hidden = !signedIn;
+  }
+}
+
+/**
+ * Renders all accounts persisted on the host machine inside `#account-list-grid`.
+ */
+function renderAccountListGrid() {
+  if (!accountListGrid) return;
+  const frag = document.createDocumentFragment();
+  if (!Array.isArray(hostAccountsCatalog) || hostAccountsCatalog.length === 0) {
+    const empty = document.createElement('div');
+    empty.className = 'muted-text';
+    empty.textContent = '主机尚无已保存账户。请在下方输入昵称创建，车库将永久保存在主机磁盘。';
+    frag.appendChild(empty);
+  } else {
+    for (const acc of hostAccountsCatalog) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'account-card-btn';
+      btn.dataset.accountId = acc.accountId;
+      btn.dataset.username = acc.username;
+      btn.dataset.hasPin = acc.hasPin ? 'true' : 'false';
+      const isCurrent = activeAccount?.accountId === acc.accountId;
+      btn.dataset.active = isCurrent ? 'true' : 'false';
+
+      const head = document.createElement('div');
+      head.className = 'account-card-head';
+      const nameEl = document.createElement('span');
+      nameEl.className = 'account-card-name';
+      nameEl.textContent = acc.username;
+
+      const lockBadge = document.createElement('span');
+      lockBadge.className = isCurrent ? 'badge badge-success' : acc.hasPin ? 'badge badge-warning' : 'badge badge-muted';
+      lockBadge.textContent = isCurrent ? '当前账户' : acc.hasPin ? '口令保护' : '免密切换';
+      head.append(nameEl, lockBadge);
+
+      const meta = document.createElement('span');
+      meta.className = 'account-card-meta mono-num';
+      const count = Number(acc.tankCount ?? acc.slotCount ?? 0);
+      const deployedCount = Number(acc.deployedCount ?? 0);
+      meta.textContent = `${count} 辆坦克已存档 · ${deployedCount} 辆已上场`;
+
+      btn.append(head, meta);
+      if (Array.isArray(acc.tanksPreview) && acc.tanksPreview.length > 0) {
+        const preview = document.createElement('span');
+        preview.className = 'account-card-preview';
+        const names = acc.tanksPreview.map((t) => t?.name).filter(Boolean);
+        preview.textContent = names.join(' · ');
+        preview.title = names.join('、');
+        btn.appendChild(preview);
+      }
+      frag.appendChild(btn);
+    }
+  }
+  accountListGrid.replaceChildren(frag);
+}
+
+/**
+ * Schedules or immediately persists the local multi-tank garage to the host disk via `/api/accounts/garage`.
+ *
+ * @param {boolean} [immediate=false]
+ */
+function scheduleHostGarageSync(immediate = false) {
+  if (!activeAccount?.accountId || !garageState) return;
+  if (accountSyncTimer !== null) {
+    clearTimeout(accountSyncTimer);
+    accountSyncTimer = null;
+  }
+  if (immediate) {
+    void pushGarageToHost();
+    return;
+  }
+  renderAccountHeader('syncing');
+  accountSyncTimer = setTimeout(() => {
+    accountSyncTimer = null;
+    void pushGarageToHost();
+  }, 380);
+}
+
+/**
+ * Serialized, non-dropping garage sync to `/api/accounts/garage`.
+ * Any edits arriving while a request is in flight set `accountSyncPending = true`
+ * and flush immediately once the active request settles, preventing lost tanks or bindings.
+ */
+async function pushGarageToHost() {
+  if (!activeAccount?.accountId || !garageState) return;
+  if (accountSyncInFlight) {
+    accountSyncPending = true;
+    return accountSyncPromise;
+  }
+
+  accountSyncInFlight = true;
+  accountSyncPending = false;
+  const syncingAccountId = activeAccount.accountId;
+  const payloadSnapshot = {
+    accountId: syncingAccountId,
+    sessionToken: activeAccount.sessionToken,
+    activeSlotId: garageState.activeSlotId,
+    slots: garageState.slots.map((s) => ({ ...s })),
+  };
+  renderAccountHeader('syncing');
+
+  accountSyncPromise = (async () => {
+    try {
+      const res = await fetch('/api/accounts/garage', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payloadSnapshot),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (activeAccount?.accountId !== syncingAccountId) {
+        return;
+      }
+      if (res.ok && data.ok) {
+        if (data.sessionToken) {
+          activeAccount.sessionToken = data.sessionToken;
+          persistAccountSession(activeAccount);
+        }
+        if (Array.isArray(data.accounts)) {
+          hostAccountsCatalog = data.accounts;
+          renderAccountListGrid();
+        }
+        renderAccountHeader('synced');
+      } else if (res.status === 401) {
+        sessionExpiredUsername = activeAccount.username || '';
+        persistAccountSession(null);
+        renderAccountHeader('offline');
+        setBanner(
+          uploadStatusEl,
+          `账户「${sessionExpiredUsername || '当前账户'}」登录会话已失效，请点击顶部账户按钮输入口令重新登录，以恢复主机同步。`,
+          'warning'
+        );
+      } else {
+        renderAccountHeader('offline');
+      }
+    } catch {
+      renderAccountHeader('offline');
+    } finally {
+      accountSyncInFlight = false;
+      accountSyncPromise = null;
+      if (accountSyncPending && activeAccount?.accountId === syncingAccountId) {
+        accountSyncPending = false;
+        void pushGarageToHost();
+      }
+    }
+  })();
+
+  return accountSyncPromise;
+}
+
+/**
+ * Explicitly pulls and restores the logged-in account's authoritative garage from the host disk.
+ */
+async function restoreGarageFromHostNow() {
+  if (!activeAccount?.accountId) return false;
+  try {
+    const qs = new URLSearchParams({ accountId: activeAccount.accountId });
+    if (activeAccount.sessionToken) qs.set('sessionToken', activeAccount.sessionToken);
+    const res = await fetch(`/api/accounts/garage?${qs.toString()}`);
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data.ok || !data.account) {
+      setBanner(accountDialogStatus, data.error || `从主机拉取失败 (${res.status})`, 'danger');
+      return false;
+    }
+    if (Array.isArray(data.accounts)) {
+      hostAccountsCatalog = data.accounts;
+    }
+    if (data.sessionToken) {
+      activeAccount.sessionToken = data.sessionToken;
+      persistAccountSession(activeAccount);
+    }
+    garageState = hydrateGarageFromAccount(data.account, STARTER_TEMPLATES, garageState);
+    saveGarage(localStorage, garageState);
+    stopBenchmarkWorker();
+    resetBattleReportState();
+    hydrateEditorFromActiveSlot();
+    restartSparring(false);
+    renderAccountListGrid();
+    await fetchRoomSnapshot();
+    const tankNames = (garageState?.slots || []).map((s) => s.name).filter(Boolean);
+    const msg = `已从主机重新拉取恢复账户「${data.account.username}」的 ${tankNames.length} 辆坦克：${tankNames.join('、')}`;
+    setBanner(accountDialogStatus, msg, 'success');
+    setBanner(uploadStatusEl, msg, 'success');
+    return true;
+  } catch (err) {
+    setBanner(accountDialogStatus, `拉取主机存档异常：${err?.message || err}`, 'danger');
+    return false;
+  }
+}
+
+async function refreshHostAccountsList() {
+  try {
+    const res = await fetch('/api/accounts');
+    const data = await res.json().catch(() => ({}));
+    if (res.ok && Array.isArray(data.accounts)) {
+      hostAccountsCatalog = data.accounts;
+      renderAccountHeader();
+      renderAccountListGrid();
+      return data.accounts;
+    }
+  } catch {
+    // Ignore transient network errors.
+  }
+  return hostAccountsCatalog;
+}
+
+/**
+ * Signs into or creates a host account and restores/merges its persistent garage.
+ *
+ * @param {{ username: string, pin?: string, silent?: boolean }} params
+ * @returns {Promise<boolean>}
+ */
+async function signInHostAccount({ username, pin = '', silent = false }) {
+  const cleanName = String(username || '').trim();
+  if (!cleanName) {
+    if (!silent) setBanner(accountDialogStatus, '请输入有效的账户昵称。', 'warning');
+    return false;
+  }
+
+  try {
+    const res = await fetch('/api/accounts/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        username: cleanName,
+        ...(pin ? { pin } : {}),
+      }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data.ok || !data.account) {
+      if (!silent) {
+        setBanner(accountDialogStatus, data.error || `登录失败 (${res.status})`, 'danger');
+      }
+      return false;
+    }
+
+    if (Array.isArray(data.accounts)) {
+      hostAccountsCatalog = data.accounts;
+    }
+
+    if (accountSyncTimer !== null) {
+      clearTimeout(accountSyncTimer);
+      accountSyncTimer = null;
+    }
+    accountSyncPending = false;
+    sessionExpiredUsername = '';
+
+    persistAccountSession({
+      accountId: data.account.accountId,
+      username: data.account.username,
+      hasPin: Boolean(data.account.hasPin),
+      sessionToken: data.sessionToken,
+    });
+
+    const hostHasSlots = Array.isArray(data.account.slots) && data.account.slots.length > 0;
+    if (hostHasSlots) {
+      garageState = hydrateGarageFromAccount(data.account, STARTER_TEMPLATES, garageState);
+      saveGarage(localStorage, garageState);
+      stopBenchmarkWorker();
+      resetBattleReportState();
+      hydrateEditorFromActiveSlot();
+      restartSparring(false);
+    } else if (garageState?.slots?.length > 0) {
+      // Brand new account: seed host disk immediately with the player's current garage.
+      garageState = updateSlot(garageState, garageState.activeSlotId, {
+        author: data.account.username,
+      });
+      saveGarage(localStorage, garageState);
+      hydrateEditorFromActiveSlot();
+      await pushGarageToHost();
+    }
+
+    if (botAuthorInput && (!botAuthorInput.value.trim() || botAuthorInput.value.trim() === '工坊车手')) {
+      botAuthorInput.value = data.account.username;
+    }
+    if (walletNameInput && !walletNameInput.value.trim()) {
+      walletNameInput.value = data.account.username;
+    }
+
+    renderAccountListGrid();
+    renderAccountHeader('synced');
+    await fetchRoomSnapshot();
+    const restoredNames = (garageState?.slots || []).map((s) => s.name).filter(Boolean);
+    const namesPreview = restoredNames.length > 0 ? `（${restoredNames.join('、')}）` : '';
+    const notice = data.created
+      ? `已创建主机账户「${data.account.username}」，当前 ${restoredNames.length} 辆坦克${namesPreview}已永久存入主机磁盘。`
+      : `已登录「${data.account.username}」，直接载入该账户的 ${restoredNames.length} 辆坦克${namesPreview}！`;
+    setBanner(uploadStatusEl, notice, 'success');
+    if (!silent) {
+      setBanner(accountDialogStatus, notice, 'success');
+    }
+    return true;
+  } catch (err) {
+    if (!silent) {
+      setBanner(accountDialogStatus, `连接主机账户服务失败：${err?.message || err}`, 'danger');
+    }
+    return false;
+  }
+}
+
+/**
+ * Click any deployed tank in the host roster (or via `?editBot=<id>`) to inspect & load its code into the IDE.
+ *
+ * @param {string} botId
+ */
+async function inspectAndLoadRemoteBot(botId) {
+  if (!botId) return;
+  syncDraftPreviewAndSave();
+
+  const matchedSlot = garageState?.slots?.find((s) => s.remoteBotId === botId) || null;
+  try {
+    const res = await fetch('/api/bots/inspect', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        botId,
+        ...(activeAccount?.accountId ? { accountId: activeAccount.accountId } : {}),
+        ...(activeAccount?.sessionToken ? { sessionToken: activeAccount.sessionToken } : {}),
+        ...(matchedSlot?.editToken ? { editToken: matchedSlot.editToken } : {}),
+      }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data.ok || !data.bot) {
+      setBanner(uploadStatusEl, `载入主机坦克失败：${data.error || `HTTP ${res.status}`}`, 'danger');
+      return;
+    }
+
+    if (data.requiresOwnerLogin) {
+      setBanner(
+        uploadStatusEl,
+        data.error || `该坦克受账户口令保护，请登录「${data.ownerUsername || '所有者'}」后再编辑代码。`,
+        'warning'
+      );
+      if (accountUsernameInput && data.ownerUsername) {
+        accountUsernameInput.value = data.ownerUsername;
+      }
+      if (accountDialog && !accountDialog.open) {
+        renderAccountListGrid();
+        setBanner(accountDialogStatus, data.error || '请输入账户口令登录以编辑该坦克代码。', 'warning');
+        openModalDialog(accountDialog);
+        accountPinInput?.focus();
+      }
+      return;
+    }
+
+    const { state: nextState, slot } = openInspectedBotInGarage(
+      garageState,
+      data,
+      STARTER_TEMPLATES,
+      getLiveRoomBotNames()
+    );
+    garageState = nextState;
+    saveGarage(localStorage, garageState);
+    stopBenchmarkWorker();
+    resetBattleReportState();
+    hydrateEditorFromActiveSlot();
+    scrollActiveSlotIntoView();
+    restartSparring(false);
+    scheduleHostGarageSync(true);
+
+    if (data.editable) {
+      const shortTag = formatBotShortId(data.bot.id);
+      setBanner(
+        uploadStatusEl,
+        `已载入主机原车「${slot.name}」(${shortTag}) 的代码与涂装！修改后点击「覆盖更新线上坦克」即可直接更新原车。`,
+        'success'
+      );
+    } else {
+      setBanner(
+        uploadStatusEl,
+        `已只读检视并克隆「${data.bot.name}」至本地独立副本「${slot.name}」（自动去重防同名），可自由改写并部署上场。`,
+        'warning'
+      );
+    }
+  } catch (err) {
+    setBanner(uploadStatusEl, `读取主机坦克代码异常：${err?.message || err}`, 'danger');
+  }
+}
+
+/**
+ * Boots the host account session on page load, automatically restoring saved tanks even when
+ * the host's LAN IP changed (resulting in an empty browser `localStorage`).
+ */
+async function bootAccountAndInspectUrl() {
+  const accounts = await refreshHostAccountsList();
+  let savedId = '';
+  let savedToken = '';
+  let savedName = '';
+  try {
+    savedId = localStorage.getItem(STORAGE_KEYS.accountId) || '';
+    savedToken = localStorage.getItem(STORAGE_KEYS.accountToken) || '';
+    savedName = localStorage.getItem(STORAGE_KEYS.accountName) || '';
+  } catch {
+    // Ignore storage read errors.
+  }
+
+  if (savedId) {
+    try {
+      const qs = new URLSearchParams({ accountId: savedId });
+      if (savedToken) qs.set('sessionToken', savedToken);
+      const res = await fetch(`/api/accounts/garage?${qs.toString()}`);
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.ok && data.account) {
+        sessionExpiredUsername = '';
+        if (Array.isArray(data.accounts)) {
+          hostAccountsCatalog = data.accounts;
+        }
+        persistAccountSession({
+          accountId: data.account.accountId,
+          username: data.account.username,
+          hasPin: Boolean(data.account.hasPin),
+          sessionToken: data.sessionToken || savedToken,
+        });
+        const hostSlots = data.account.slots;
+        if (Array.isArray(hostSlots) && hostSlots.length > 0) {
+          garageState = hydrateGarageFromAccount(data.account, STARTER_TEMPLATES, garageState);
+          saveGarage(localStorage, garageState);
+          hydrateEditorFromActiveSlot();
+          restartSparring(false);
+        }
+        renderAccountListGrid();
+      } else if (savedName && accounts.some((a) => a.accountId === savedId && !a.hasPin)) {
+        await signInHostAccount({ username: savedName, silent: true });
+      } else if (res.status === 401 && savedName) {
+        sessionExpiredUsername = savedName;
+        renderAccountHeader();
+        setBanner(
+          uploadStatusEl,
+          `主机账户「${savedName}」需要重新验证口令。点击顶部「重新登录: ${savedName}」输入口令即可直接看到该账户的全部坦克并恢复同步。`,
+          'warning'
+        );
+      }
+    } catch {
+      renderAccountHeader('offline');
+    }
+  } else if (Array.isArray(accounts) && accounts.length > 0) {
+    // Fresh browser origin (common after LAN IP change!): auto-restore when a single keyless account exists.
+    const keylessAccounts = accounts.filter((a) => !a.hasPin);
+    if (accounts.length === 1 && keylessAccounts.length === 1) {
+      await signInHostAccount({ username: keylessAccounts[0].username, silent: true });
+    } else {
+      renderAccountHeader();
+      setBanner(
+        uploadStatusEl,
+        `检测到主机已存档 ${accounts.length} 个账户（换 IP 不丢数据）。点击顶部「恢复主机账户」即可一键找回你的坦克！`,
+        'warning'
+      );
+    }
+  }
+
+  // Handle direct deep-link `/?editBot=<botId>` clicked from `/arena`
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const editBotId = params.get('editBot');
+    if (editBotId) {
+      await inspectAndLoadRemoteBot(editBotId);
+      params.delete('editBot');
+      const cleanUrl = params.toString()
+        ? `${window.location.pathname}?${params.toString()}`
+        : window.location.pathname;
+      window.history?.replaceState?.(null, '', cleanUrl);
+    }
+  } catch {
+    // Ignore history API restrictions.
+  }
 }
 
 /**
@@ -736,7 +1746,7 @@ function setSparringMaximized(maximized, persist = true) {
 }
 
 /**
- * Restores persisted sparring preferences (`nameOnly`, `sparringScale`, `sparringMaximized`).
+ * Restores persisted sparring preferences (`nameOnly`, `sparringScale`, `sparringMapStyle`, `sparringMapTheme`, `sparringMaximized`).
  */
 function restoreSparringPreferences() {
   let savedNameOnly = null;
@@ -768,8 +1778,11 @@ function restoreSparringPreferences() {
     sparringMapStyleSelect.value = savedMapStyle;
   }
 
-  if (sparringMapThemeSelect && savedMapTheme && VALID_SPARRING_MAP_THEMES.has(savedMapTheme)) {
-    sparringMapThemeSelect.value = savedMapTheme;
+  if (sparringMapThemeSelect && savedMapTheme) {
+    const migratedTheme = LEGACY_MAP_THEME_MIGRATION[savedMapTheme] || savedMapTheme;
+    if (VALID_SPARRING_MAP_THEMES.has(migratedTheme)) {
+      sparringMapThemeSelect.value = migratedTheme;
+    }
   }
 
   setSparringMaximized(savedMaximized === '1', false);
@@ -947,14 +1960,17 @@ function formatDeathCauseBanner(deathCause) {
   }
   const causeLabelMap = {
     bullet: '炮弹命中',
-    mine: '触发地雷',
+    laser: '蓄力激光',
+    breacher: '破甲高爆',
+    shockwave: '斥力反杀',
     sudden_death: '绝杀电网',
   };
   const causeLabel = causeLabelMap[deathCause.cause] || String(deathCause.cause || '未知');
   const killerLabel = deathCause.selfKill
     ? '自己（误伤/自尽）'
     : deathCause.killerName || deathCause.killerId || '环境';
-  const weaponLabel = deathCause.weapon || 'NORMAL';
+  const rawWeapon = String(deathCause.weapon || 'NORMAL');
+  const weaponLabel = WEAPON_LABELS[rawWeapon] || rawWeapon;
   const bounces = Number(deathCause.bounces ?? 0);
   const tick = Number(deathCause.tick ?? 0);
   return {
@@ -1129,13 +2145,15 @@ function renderApiDialogBody() {
   entryCode.textContent = [
     'function onTick(state, memory, utils) {',
     '  return {',
-    '    throttle: 1,     // [-1, 1] 前进或倒车油门',
-    '    turn: 0,         // [-1, 1] 车体/炮管转向速度',
-    '    shoot: false,    // true 尝试发射（受 maxAmmo 与冷却约束）',
+    '    throttle: 1,     // [-1, 1] 车体前进/倒车油门',
+    '    turn: 0,         // [-1, 1] 车体转向角速度',
+    '    turretTurn: 0,   // 可选 [-1, 1] 独立炮塔旋转（陀螺稳定；省略则兼容旧脚本跟随车体）',
+    '    aimAngle: 0,     // 可选 世界坐标目标炮口角（弧度，优先级高于 turretTurn）',
+    '    shoot: false,    // true 沿炮塔朝向发射（受 maxAmmo 与冷却约束）',
     "    taunt: '',       // 可选，最长 14 字符垃圾话气泡（120 tick 冷却）",
     '    debugDraw: [     // 可选，最多 6 个脑回路透视图元',
-    "      { type: 'line', x1: state.me.x, y1: state.me.y, x2: 100, y2: 100, color: '#38bdf8' },",
-    "      { type: 'circle', x: 100, y: 100, r: 8, color: '#facc15' }",
+    "      { type: 'line', x1: state.me.x, y1: state.me.y, x2: 100, y2: 100, color: '#235789' },",
+    "      { type: 'circle', x: 100, y: 100, r: 8, color: '#c93424' }",
     '    ]',
     '  };',
     '}',
@@ -1380,6 +2398,7 @@ function startBenchmarkRun() {
     setDirtyText(benchmarkProgressText, `基准测试工作线程异常：${err?.message || '请检查脚本语法'}`);
   };
 
+  const benchAppearance = getActiveAppearanceFields();
   worker.postMessage({
     type: 'benchmark',
     seq: activeSeq,
@@ -1387,8 +2406,13 @@ function startBenchmarkRun() {
       id: focusBotId,
       name: draftName,
       author: (botAuthorInput.value || '').trim() || '工坊车手',
-      color: botColorInput.value || '#22c55e',
-      accentColor: botAccentInput.value || '#bef264',
+      color: benchAppearance.color,
+      accentColor: benchAppearance.accentColor,
+      chassisStyle: benchAppearance.chassisStyle,
+      treadStyle: benchAppearance.treadStyle,
+      barrelColor: benchAppearance.barrelColor,
+      bulletColor: benchAppearance.bulletColor,
+      treadColor: benchAppearance.treadColor,
       code: botCodeInput.value || '',
     },
     seeds: BENCHMARK_SEEDS_COUNT,
@@ -1403,6 +2427,10 @@ function startBenchmarkRun() {
  * @param {boolean} [newMaze=false]
  */
 function restartSparring(newMaze = false) {
+  if (appearanceRestartTimer !== null) {
+    clearTimeout(appearanceRestartTimer);
+    appearanceRestartTimer = null;
+  }
   syncDraftPreviewAndSave();
 
   clearWatchdog();
@@ -1552,6 +2580,7 @@ function restartSparring(newMaze = false) {
   const mazeScale = getSelectedSparringScale();
   const mapStyle = getSelectedSparringMapStyle();
   const mapTheme = getSelectedSparringMapTheme();
+  const activeAppearance = getActiveAppearanceFields();
 
   if (selectedOpp === 'garage' && garageState?.slots?.length > 0) {
     activeSparringMode = 'garage_brawl';
@@ -1566,6 +2595,11 @@ function restartSparring(newMaze = false) {
         author: s.author,
         color: s.color,
         accentColor: s.accentColor,
+        chassisStyle: normalizeChassisStyle(s.chassisStyle),
+        treadStyle: normalizeTreadStyle(s.treadStyle),
+        barrelColor: normalizeOptionalHexColor(s.barrelColor),
+        bulletColor: normalizeOptionalHexColor(s.bulletColor),
+        treadColor: normalizeOptionalHexColor(s.treadColor),
         introTaunt: s.introTaunt,
         killTaunt: s.killTaunt,
         code: s.code,
@@ -1593,8 +2627,13 @@ function restartSparring(newMaze = false) {
       draftBot: {
         name: botNameInput.value,
         author: botAuthorInput.value,
-        color: botColorInput.value,
-        accentColor: botAccentInput.value,
+        color: activeAppearance.color,
+        accentColor: activeAppearance.accentColor,
+        chassisStyle: activeAppearance.chassisStyle,
+        treadStyle: activeAppearance.treadStyle,
+        barrelColor: activeAppearance.barrelColor,
+        bulletColor: activeAppearance.bulletColor,
+        treadColor: activeAppearance.treadColor,
         introTaunt: botIntroInput.value,
         killTaunt: botKillInput.value,
         code: botCodeInput.value,
@@ -1692,25 +2731,47 @@ function animationLoop(now) {
  * @param {{ refreshRoom?: boolean }} [options]
  * @returns {Promise<{ ok: boolean, name: string, status?: number, error?: string, queued?: boolean, data?: object }>}
  */
-async function uploadSlotToServer(slotId, { refreshRoom = true } = {}) {
+async function uploadSlotToServer(slotId, { refreshRoom = true, syncHost = true } = {}) {
   const slot = garageState?.slots?.find((s) => s.slotId === slotId);
   if (!slot) {
     return { ok: false, name: '未知槽位', error: '未找到目标车库槽位' };
   }
 
   const displayName = (slot.name || '').trim() || '我的小蛐蛐';
+  const dupConflict = findDuplicateNameConflict(garageState, slot.slotId, displayName, lastRoomBots);
+  if (dupConflict.conflict) {
+    const scopeNote =
+      dupConflict.scope === 'garage'
+        ? `车库中已存在同名坦克「${dupConflict.conflictName}」`
+        : `赛场中已存在同名坦克「${dupConflict.conflictName}」${dupConflict.conflictOwner ? `（作者：${dupConflict.conflictOwner}）` : ''}`;
+    return {
+      ok: false,
+      name: displayName,
+      status: 409,
+      error: `${scopeNote}，禁止同名，请修改坦克名称后再上场。`,
+    };
+  }
+
   const preferredTeam =
     slot.slotId === garageState?.activeSlotId && botTeamSelect
       ? (botTeamSelect.value || null)
-      : undefined;
+      : (slot.team || null);
   const payload = {
+    slotId: slot.slotId,
     ...(slot.remoteBotId ? { botId: slot.remoteBotId } : {}),
     ...(slot.remoteBotId && slot.editToken ? { editToken: slot.editToken } : {}),
+    ...(activeAccount?.accountId ? { accountId: activeAccount.accountId } : {}),
+    ...(activeAccount?.sessionToken ? { sessionToken: activeAccount.sessionToken } : {}),
     ...(preferredTeam !== undefined ? { team: preferredTeam } : {}),
     name: displayName,
-    author: (slot.author || '').trim() || '工坊车手',
-    color: slot.color || '#22c55e',
-    accentColor: slot.accentColor || '#bef264',
+    author: (slot.author || '').trim() || activeAccount?.username || '工坊车手',
+    color: slot.color || '#2f6f4e',
+    accentColor: slot.accentColor || '#8fbc94',
+    chassisStyle: normalizeChassisStyle(slot.chassisStyle),
+    treadStyle: normalizeTreadStyle(slot.treadStyle),
+    barrelColor: normalizeOptionalHexColor(slot.barrelColor),
+    bulletColor: normalizeOptionalHexColor(slot.bulletColor),
+    treadColor: normalizeOptionalHexColor(slot.treadColor),
     introTaunt: (slot.introTaunt || '').trim(),
     killTaunt: (slot.killTaunt || '').trim(),
     code: slot.code || '',
@@ -1736,10 +2797,15 @@ async function uploadSlotToServer(slotId, { refreshRoom = true } = {}) {
     const assignedId = data.bot?.id || data.botId || data.id || slot.remoteBotId || null;
     const assignedToken = data.editToken || slot.editToken || null;
     const liveEnabled = data.bot?.enabled !== undefined ? Boolean(data.bot.enabled) : slot.enabled !== false;
+    const assignedSignature =
+      typeof data.deployedSignature === 'string' && data.deployedSignature
+        ? data.deployedSignature
+        : computeTankContentSignature({ ...payload, team: preferredTeam });
 
     garageState = updateSlot(garageState, slot.slotId, {
       remoteBotId: assignedId,
       editToken: assignedToken,
+      deployedSignature: assignedSignature,
       enabled: liveEnabled,
     });
     saveGarage(localStorage, garageState);
@@ -1759,6 +2825,9 @@ async function uploadSlotToServer(slotId, { refreshRoom = true } = {}) {
 
     renderGarageStrip(false);
     updateFooterControls();
+    if (syncHost) {
+      scheduleHostGarageSync(true);
+    }
 
     if (refreshRoom) {
       await fetchRoomSnapshot();
@@ -1767,6 +2836,8 @@ async function uploadSlotToServer(slotId, { refreshRoom = true } = {}) {
     return {
       ok: true,
       name: displayName,
+      botId: assignedId,
+      updatedExisting: Boolean(data.updatedExisting),
       queued: Boolean(data.queuedForNextBout || data.hasPendingCode || data.bot?.hasPendingCode),
       data,
     };
@@ -1798,41 +2869,46 @@ async function submitActiveSlotToArena() {
   if (!outcome.ok) {
     const statusSuffix = outcome.status ? ` (${outcome.status})` : '';
     setBanner(uploadStatusEl, `部署失败${statusSuffix}：${outcome.error}`, 'danger');
-    if (outcome.status === 404 || outcome.status === 403) {
+    if (outcome.status === 404 || outcome.status === 403 || outcome.status === 409) {
       fetchRoomSnapshot();
     }
     return;
   }
 
+  const shortTag = outcome.botId ? ` (${formatBotShortId(outcome.botId)})` : '';
   if (outcome.queued) {
-    setBanner(uploadStatusEl, `当前局激战中！「${outcome.name}」代码已进入热更新队列，将在下一回合生效。`, 'warning');
+    setBanner(uploadStatusEl, `当前局激战中！「${outcome.name}」${shortTag} 的新代码已进入热更新队列，将在下一回合覆盖生效。`, 'warning');
   } else {
     setBanner(
       uploadStatusEl,
-      wasDeployed
-        ? `热更新成功！坦克「${outcome.name}」已刷新至局域网赛场。`
-        : `部署成功！坦克「${outcome.name}」已上场就绪，可前往观战或继续部署更多坦克。`,
+      wasDeployed || outcome.updatedExisting
+        ? `覆盖更新成功！线上原车「${outcome.name}」${shortTag} 已刷新为最新版本（未新增同名车）。`
+        : `首次部署成功！新坦克「${outcome.name}」${shortTag} 已上场就绪。`,
       'success'
     );
   }
 }
 
 /**
- * Clones the current editor state into a brand-new garage slot and deploys it independently
- * without ever overwriting the original slot or its remote LAN bot.
+ * Clones the current editor state into a brand-new garage slot with a guaranteed unique name
+ * and deploys it independently without ever overwriting the original slot or its remote LAN bot.
  */
 async function deployEditorAsNewTank() {
   syncDraftPreviewAndSave();
   const active = getActiveSlot(garageState);
   if (!active) return;
 
-  const { state: nextState, slot: clonedSlot } = cloneSlot(garageState, active.slotId);
+  const { state: nextState, slot: clonedSlot } = cloneSlot(
+    garageState,
+    active.slotId,
+    getLiveRoomBotNames()
+  );
   garageState = nextState;
   saveGarage(localStorage, garageState);
   hydrateEditorFromActiveSlot();
   scrollActiveSlotIntoView();
 
-  setBanner(uploadStatusEl, `已另存为新槽位「${clonedSlot.name}」，正在部署到局域网赛场...`, 'neutral');
+  setBanner(uploadStatusEl, `已克隆为不重名新槽位「${clonedSlot.name}」，正在部署到局域网赛场...`, 'neutral');
   const outcome = await uploadSlotToServer(clonedSlot.slotId, { refreshRoom: true });
   if (!outcome.ok) {
     const statusSuffix = outcome.status ? ` (${outcome.status})` : '';
@@ -1845,14 +2921,15 @@ async function deployEditorAsNewTank() {
   }
 
   if (outcome.queued) {
-    setBanner(uploadStatusEl, `已另存为新坦克「${outcome.name}」并入列，将在下一回合自动上场。`, 'warning');
+    setBanner(uploadStatusEl, `已克隆为独立新车「${outcome.name}」并入列，将在下一回合自动上场。`, 'warning');
   } else {
-    setBanner(uploadStatusEl, `已另存为新坦克「${outcome.name}」并部署到局域网赛场！原槽位保持独立不变。`, 'success');
+    setBanner(uploadStatusEl, `已克隆为独立新车「${outcome.name}」并部署到局域网赛场！原车保持独立不变。`, 'success');
   }
 }
 
 /**
- * Deploys or hot-updates every slot in the local garage sequentially with independent IDs/tokens.
+ * Deploys or hot-updates every slot in the local garage sequentially with independent IDs/tokens,
+ * then flushes the updated garage once to the host disk cleanly.
  */
 async function deployAllGarageSlots() {
   if (isBulkDeploying || !garageState?.slots?.length) return;
@@ -1866,11 +2943,11 @@ async function deployAllGarageSlots() {
   let queuedCount = 0;
   const failedDetails = [];
 
-  setBanner(uploadStatusEl, `正在批量同步车库中 ${total} 辆坦克到局域网赛场...`, 'neutral');
+  setBanner(uploadStatusEl, `正在批量部署/更新车库中 ${total} 辆坦克到局域网赛场...`, 'neutral');
 
   try {
     for (let i = 0; i < slotIds.length; i++) {
-      const outcome = await uploadSlotToServer(slotIds[i], { refreshRoom: false });
+      const outcome = await uploadSlotToServer(slotIds[i], { refreshRoom: false, syncHost: false });
       if (outcome.ok) {
         okCount += 1;
         if (outcome.queued) {
@@ -1881,6 +2958,7 @@ async function deployAllGarageSlots() {
       }
     }
 
+    await pushGarageToHost();
     await fetchRoomSnapshot();
 
     if (failedDetails.length === 0) {
@@ -1929,6 +3007,8 @@ async function toggleSlotEnabledOnServer(slotId) {
         botId: slot.remoteBotId,
         enabled: nextEnabled,
         ...(slot.editToken ? { editToken: slot.editToken } : {}),
+        ...(activeAccount?.accountId ? { accountId: activeAccount.accountId } : {}),
+        ...(activeAccount?.sessionToken ? { sessionToken: activeAccount.sessionToken } : {}),
       }),
     });
     const data = await res.json().catch(() => ({}));
@@ -1942,6 +3022,7 @@ async function toggleSlotEnabledOnServer(slotId) {
 
     garageState = updateSlot(garageState, slot.slotId, { enabled: nextEnabled });
     saveGarage(localStorage, garageState);
+    scheduleHostGarageSync(true);
 
     if (data.room) {
       renderRoomState(data.room);
@@ -1980,6 +3061,8 @@ async function deleteActiveGarageSlot() {
         body: JSON.stringify({
           botId: active.remoteBotId,
           ...(active.editToken ? { editToken: active.editToken } : {}),
+          ...(activeAccount?.accountId ? { accountId: activeAccount.accountId } : {}),
+          ...(activeAccount?.sessionToken ? { sessionToken: activeAccount.sessionToken } : {}),
         }),
       });
       const data = await res.json().catch(() => ({}));
@@ -1999,6 +3082,7 @@ async function deleteActiveGarageSlot() {
   garageState = nextState;
   saveGarage(localStorage, garageState);
   delete roomMetaBySlotId[active.slotId];
+  scheduleHostGarageSync(true);
 
   stopBenchmarkWorker();
   resetBattleReportState();
@@ -2032,7 +3116,7 @@ async function handleImportJsFiles(fileList) {
     try {
       const rawText = await file.text();
       const patch = parseJsFileToSlotPatch(file.name, rawText);
-      const created = createSlot(garageState, patch, STARTER_TEMPLATES);
+      const created = createSlot(garageState, patch, STARTER_TEMPLATES, getLiveRoomBotNames());
       garageState = created.state;
       lastImportedSlot = created.slot;
       importedCount += 1;
@@ -2050,6 +3134,7 @@ async function handleImportJsFiles(fileList) {
     hydrateEditorFromActiveSlot();
     scrollActiveSlotIntoView();
     restartSparring(false);
+    scheduleHostGarageSync(true);
 
     if (skippedErrors.length === 0) {
       setBanner(
@@ -2181,12 +3266,20 @@ function renderRoomState(room) {
       : null;
 
   // Reconcile local multi-tank garage against live LAN room roster
+  if (botsList) {
+    lastRoomBots = botsList;
+  }
   if (garageState && botsList) {
-    const reconciled = reconcileGarageWithRoom(garageState, botsList);
+    const reconciled = reconcileGarageWithRoom(garageState, botsList, {
+      accountId: activeAccount?.accountId || null,
+    });
     roomMetaBySlotId = reconciled.metaBySlotId || Object.create(null);
     if (reconciled.changed) {
       garageState = reconciled.state;
       saveGarage(localStorage, garageState);
+      if (activeAccount?.accountId) {
+        scheduleHostGarageSync(false);
+      }
     }
     renderGarageStrip(false);
     updateFooterControls();
@@ -2231,21 +3324,38 @@ function renderRoomState(room) {
     wagerBotSelect.value = prevSelection;
   }
 
-  // Tank leaderboard
-  const sortedTanks = Array.isArray(room.leaderboard) && room.leaderboard.length > 0
-    ? room.leaderboard.filter((b) => b.enabled !== false)
-    : [...activeBots].sort((a, b) => (b.score ?? 0) - (a.score ?? 0) || (b.kills ?? 0) - (a.kills ?? 0));
+  // Tank leaderboard & clickable host tank roster (click any tank to inspect/edit code!)
+  const sortedTanks = [...safeBotsList].sort(
+    (a, b) =>
+      Number(b.enabled !== false) - Number(a.enabled !== false) ||
+      (b.score ?? 0) - (a.score ?? 0) ||
+      (b.kills ?? 0) - (a.kills ?? 0)
+  );
 
   const tankFrag = document.createDocumentFragment();
   if (sortedTanks.length === 0) {
     const emptyEl = document.createElement('div');
     emptyEl.className = 'muted-text';
-    emptyEl.textContent = '暂无参战坦克';
+    emptyEl.textContent = '主机赛场暂无坦克，部署你的第一辆坦克吧！';
     tankFrag.appendChild(emptyEl);
   } else {
-    sortedTanks.slice(0, 8).forEach((bot, idx) => {
+    const activeSlot = getActiveSlot(garageState);
+    const activeRemoteId = activeSlot?.remoteBotId || null;
+    sortedTanks.slice(0, 14).forEach((bot, idx) => {
+      const isEditingThis = Boolean(activeRemoteId && activeRemoteId === bot.id);
+      const isMine = Boolean(
+        (activeAccount?.accountId && bot.accountId === activeAccount.accountId) ||
+          garageState?.slots?.some((s) => s.remoteBotId === bot.id)
+      );
+      const shortTag = formatBotShortId(bot.id);
+
       const row = document.createElement('div');
-      row.className = 'leaderboard-row';
+      row.className = 'leaderboard-row remote-bot-row';
+      row.dataset.botId = bot.id;
+      row.dataset.editing = isEditingThis ? 'true' : 'false';
+      row.title = isMine
+        ? `点击切换到车库原车「${bot.name}」(${shortTag}) 直接编辑并覆盖更新`
+        : `点击检视并克隆「${bot.name}」(${shortTag}) 到本地车库`;
 
       const left = document.createElement('div');
       left.className = 'leaderboard-meta';
@@ -2254,10 +3364,38 @@ function renderRoomState(room) {
       rank.textContent = `#${idx + 1}`;
       const badge = document.createElement('span');
       badge.className = 'tank-badge';
-      badge.style.setProperty('--badge-bg', bot.color || '#38bdf8');
+      badge.style.setProperty('--badge-bg', bot.color || '#2f6f4e');
       badge.textContent = bot.name;
-      left.append(rank, badge);
+      const idEl = document.createElement('span');
+      idEl.className = 'bot-short-id mono-num';
+      idEl.textContent = shortTag;
+      left.append(rank, badge, idEl);
 
+      if (isEditingThis) {
+        const editingTag = document.createElement('span');
+        editingTag.className = 'badge badge-accent';
+        editingTag.textContent = '编辑中';
+        left.appendChild(editingTag);
+      } else if (isMine) {
+        const mineTag = document.createElement('span');
+        mineTag.className = 'badge badge-success';
+        mineTag.textContent = '我的';
+        left.appendChild(mineTag);
+      }
+
+      const styleKey = normalizeChassisStyle(bot.chassisStyle);
+      if (styleKey && styleKey !== 'auto' && CHASSIS_STYLE_LABELS[styleKey]) {
+        const chassisTag = document.createElement('span');
+        chassisTag.className = 'badge badge-chassis';
+        chassisTag.textContent = CHASSIS_STYLE_LABELS[styleKey];
+        left.appendChild(chassisTag);
+      }
+      if (bot.enabled === false) {
+        const benchTag = document.createElement('span');
+        benchTag.className = 'badge badge-muted';
+        benchTag.textContent = '休战';
+        left.appendChild(benchTag);
+      }
       if (bot.hasPendingCode) {
         const pendingTag = document.createElement('span');
         pendingTag.className = 'badge badge-warning';
@@ -2271,9 +3409,19 @@ function renderRoomState(room) {
         left.appendChild(hotTag);
       }
 
-      const right = document.createElement('span');
-      right.className = 'mono-num';
-      right.textContent = `${bot.score ?? 0}分 · ${bot.kills ?? 0}杀`;
+      const right = document.createElement('div');
+      right.className = 'remote-bot-row-actions';
+      const scoreText = document.createElement('span');
+      scoreText.className = 'mono-num muted-text';
+      scoreText.textContent = `${bot.score ?? 0}分 · ${bot.kills ?? 0}杀`;
+
+      const editBtn = document.createElement('button');
+      editBtn.type = 'button';
+      editBtn.className = 'btn btn-secondary btn-sm edit-remote-bot-btn';
+      editBtn.dataset.botId = bot.id;
+      editBtn.textContent = isEditingThis ? '已载入' : isMine ? '编辑/更新' : '克隆代码';
+
+      right.append(scoreText, editBtn);
       row.append(left, right);
       tankFrag.appendChild(row);
     });
@@ -2368,11 +3516,121 @@ const wagerAmountGuard = attachNumericParamGuard(wagerAmountInput, {
 });
 initAllNumericParamGuards(document);
 
+setupDialog(accountDialog);
 setupDialog(promptDialog);
 setupDialog(apiDialog);
 setupDialog(battleReportDialog);
 aiPromptPreview.textContent = buildAiPromptText();
 renderApiDialogBody();
+
+openAccountBtn?.addEventListener('click', () => {
+  if (activeAccount?.username && accountUsernameInput) {
+    accountUsernameInput.value = activeAccount.username;
+  } else if (sessionExpiredUsername && accountUsernameInput) {
+    accountUsernameInput.value = sessionExpiredUsername;
+  }
+  if (accountPinInput) accountPinInput.value = '';
+  if (accountNewPinInput) accountNewPinInput.value = '';
+  renderAccountListGrid();
+  openModalDialog(accountDialog);
+  void refreshHostAccountsList();
+});
+
+refreshAccountsBtn?.addEventListener('click', () => {
+  void refreshHostAccountsList();
+});
+
+accountListGrid?.addEventListener('click', async (event) => {
+  const card = event.target.closest('button.account-card-btn[data-username]');
+  if (!card) return;
+  const username = card.dataset.username || '';
+  const hasPin = card.dataset.hasPin === 'true';
+  if (accountUsernameInput) accountUsernameInput.value = username;
+  if (hasPin) {
+    setBanner(accountDialogStatus, `账户「${username}」已设口令，请在下方输入口令后点击登录。`, 'warning');
+    accountPinInput?.focus();
+    return;
+  }
+  const ok = await signInHostAccount({ username, pin: '' });
+  if (ok && accountDialog?.open) {
+    accountDialog.close();
+  }
+});
+
+accountLoginForm?.addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const username = accountUsernameInput?.value || '';
+  const pin = accountPinInput?.value || '';
+  const ok = await signInHostAccount({ username, pin });
+  if (ok) {
+    if (accountPinInput) accountPinInput.value = '';
+    if (accountDialog?.open) accountDialog.close();
+  }
+});
+
+accountSavePinBtn?.addEventListener('click', async () => {
+  if (!activeAccount?.accountId) return;
+  const pin = accountNewPinInput?.value || '';
+  try {
+    const res = await fetch('/api/accounts/pin', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        accountId: activeAccount.accountId,
+        sessionToken: activeAccount.sessionToken,
+        pin,
+      }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data.ok) {
+      setBanner(accountDialogStatus, data.error || '更新口令失败', 'danger');
+      return;
+    }
+    activeAccount.hasPin = Boolean(data.hasPin);
+    persistAccountSession(activeAccount);
+    if (Array.isArray(data.accounts)) {
+      hostAccountsCatalog = data.accounts;
+      renderAccountListGrid();
+    }
+    if (accountNewPinInput) accountNewPinInput.value = '';
+    setBanner(
+      accountDialogStatus,
+      data.hasPin ? '账户口令已更新并加密保存在主机磁盘。' : '已清除账户口令，以后可免密一键切换。',
+      'success'
+    );
+  } catch (err) {
+    setBanner(accountDialogStatus, `更新口令异常：${err?.message || err}`, 'danger');
+  }
+});
+
+accountRestoreNowBtn?.addEventListener('click', async () => {
+  await restoreGarageFromHostNow();
+});
+
+accountSyncNowBtn?.addEventListener('click', async () => {
+  syncDraftPreviewAndSave();
+  await pushGarageToHost();
+  setBanner(accountDialogStatus, `已将全部 ${garageState?.slots?.length || 0} 辆坦克立即保存到主机磁盘！`, 'success');
+});
+
+accountLogoutBtn?.addEventListener('click', () => {
+  const prevName = activeAccount?.username || '';
+  persistAccountSession(null);
+  renderAccountListGrid();
+  setBanner(
+    accountDialogStatus,
+    `已退出账户「${prevName}」（主机上的存档完好保留，随时可点击上方列表重新登入）。`,
+    'neutral'
+  );
+});
+
+tankLeaderboardEl?.addEventListener('click', (event) => {
+  const btn = event.target.closest('button.edit-remote-bot-btn[data-bot-id]');
+  const row = event.target.closest('.remote-bot-row[data-bot-id]');
+  const botId = btn?.dataset.botId || row?.dataset.botId;
+  if (!botId) return;
+  void inspectAndLoadRemoteBot(botId);
+});
 
 openPromptBtn.addEventListener('click', () => {
   aiPromptPreview.textContent = buildAiPromptText({ rules: lastRoomSettings || undefined });
@@ -2438,12 +3696,20 @@ garageSlotsList.addEventListener('click', (event) => {
     setBanner(
       uploadStatusEl,
       st.isDeployed
-        ? `已切换至「${active.name}」（${st.label}，修改后可直接热更新到局域网赛场）。`
-        : `已切换至「${active.name}」（本地草稿，点击「部署到局域网赛场」即可参战）。`,
+        ? `已切换至「${active.name}」(${st.shortId} · ${st.label})，修改后点击底部「覆盖更新线上坦克」即可更新原车。`
+        : `已切换至「${active.name}」（未上场草稿，点击底部「首次部署上场」即可参战）。`,
       'neutral'
     );
   } else if (action === 'toggle') {
     toggleSlotEnabledOnServer(slotId);
+  } else if (action === 'deploy') {
+    if (slotId !== garageState.activeSlotId) {
+      syncDraftPreviewAndSave();
+      garageState = setActiveSlot(garageState, slotId);
+      saveGarage(localStorage, garageState);
+      hydrateEditorFromActiveSlot();
+    }
+    void submitActiveSlotToArena();
   }
 });
 
@@ -2453,14 +3719,16 @@ garageNewBtn.addEventListener('click', () => {
   syncDraftPreviewAndSave();
   const { state: nextState, slot } = createSlot(
     garageState,
-    { author: botAuthorInput.value.trim() || '工坊车手' },
-    STARTER_TEMPLATES
+    { author: botAuthorInput.value.trim() || activeAccount?.username || '工坊车手' },
+    STARTER_TEMPLATES,
+    getLiveRoomBotNames()
   );
   garageState = nextState;
   saveGarage(localStorage, garageState);
   hydrateEditorFromActiveSlot();
   scrollActiveSlotIntoView();
   restartSparring(false);
+  scheduleHostGarageSync(true);
   setBanner(uploadStatusEl, `已在车库新建独立槽位「${slot.name}」，可自由编写并部署参战。`, 'neutral');
 });
 
@@ -2471,12 +3739,17 @@ garageCloneBtn.addEventListener('click', () => {
   const active = getActiveSlot(garageState);
   if (!active) return;
 
-  const { state: nextState, slot } = cloneSlot(garageState, active.slotId);
+  const { state: nextState, slot } = cloneSlot(
+    garageState,
+    active.slotId,
+    getLiveRoomBotNames()
+  );
   garageState = nextState;
   saveGarage(localStorage, garageState);
   hydrateEditorFromActiveSlot();
   scrollActiveSlotIntoView();
   restartSparring(false);
+  scheduleHostGarageSync(true);
   setBanner(uploadStatusEl, `已克隆为新槽位「${slot.name}」（独立副本，未绑定原线上坦克）。`, 'neutral');
 });
 
@@ -2493,9 +3766,45 @@ garageDeployAllBtn.addEventListener('click', () => {
 });
 
 // Editor input bindings
-[botNameInput, botAuthorInput, botIntroInput, botKillInput, botColorInput, botAccentInput].forEach(
-  (el) => el.addEventListener('input', syncDraftPreviewAndSave)
+[botNameInput, botAuthorInput, botIntroInput, botKillInput].forEach((el) =>
+  el?.addEventListener('input', syncDraftPreviewAndSave)
 );
+
+// 2D Tank Visual Customizer bindings (instant save + smooth live 2D sparring preview sync)
+[botColorInput, botAccentInput].forEach((el) => {
+  el?.addEventListener('input', () => {
+    syncDraftPreviewAndSave();
+    applyLiveAppearanceToPreview(false);
+  });
+  el?.addEventListener('change', () => {
+    syncDraftPreviewAndSave();
+    applyLiveAppearanceToPreview(true);
+  });
+});
+
+[botBarrelColorInput, botBulletColorInput, botTreadColorInput].forEach((el) => {
+  el?.addEventListener('input', () => {
+    el.dataset.custom = 'true';
+    syncDraftPreviewAndSave();
+    applyLiveAppearanceToPreview(false);
+  });
+  el?.addEventListener('change', () => {
+    el.dataset.custom = 'true';
+    syncDraftPreviewAndSave();
+    applyLiveAppearanceToPreview(true);
+  });
+});
+
+[botChassisStyleSelect, botTreadStyleSelect].forEach((el) => {
+  el?.addEventListener('change', () => {
+    syncDraftPreviewAndSave();
+    applyLiveAppearanceToPreview(true);
+  });
+});
+
+randomStyleBtn?.addEventListener('click', () => {
+  randomizeTankAppearance();
+});
 
 botCodeInput.addEventListener('input', () => {
   lastBenchmarkSummary = null;
@@ -2607,6 +3916,7 @@ sparringMapThemeSelect?.addEventListener('change', () => {
 });
 
 botTeamSelect?.addEventListener('change', async () => {
+  syncDraftPreviewAndSave();
   const active = getActiveSlot(garageState);
   if (!active || !active.remoteBotId) return;
   try {
@@ -2745,11 +4055,14 @@ placeWagerBtn.addEventListener('click', async () => {
   }
 });
 
-// Boot sequence
+// Boot sequence: hydrate account BEFORE room reconciliation so host slots & remote bindings never race.
 initStarterTemplateButtons();
 bootGarage();
+renderAccountHeader();
 restoreSparringPreferences();
 restartSparring(true);
 registerWallet();
-fetchRoomSnapshot();
-connectArenaWebSocket();
+void bootAccountAndInspectUrl().finally(() => {
+  void fetchRoomSnapshot();
+  connectArenaWebSocket();
+});

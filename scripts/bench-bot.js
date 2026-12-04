@@ -168,13 +168,13 @@ function parseBotFile(resolvedPath) {
  * Builds an isolated `node:vm` bot compiler using stripped `geometry-utils.js`,
  * JSON state/memory isolation, and per-call 50ms execution timeouts.
  *
- * @param {number} [tickBudgetMs=5]
+ * @param {number} [tickBudgetMs=10]
  * @returns {{
  *   compile: (code: string, botId: string) => (state: object, memory: object, utils: object) => object,
  *   getTelemetry: (botId: string) => { decisions: number, totalDecisionMs: number, maxDecisionMs: number, overBudgetCount: number, errors: number, firstError: string | null }
  * }}
  */
-function createIsolatedVmCompiler(tickBudgetMs = 5) {
+function createIsolatedVmCompiler(tickBudgetMs = 10) {
   const rawGeometrySource = fs.readFileSync(GEOMETRY_UTILS_PATH, 'utf8');
   const vmGeometrySource = rawGeometrySource.replace(/^\s*export\s+/gm, '');
 
@@ -575,7 +575,7 @@ async function main() {
     return;
   }
 
-  const tickBudgetMs = 5;
+  const tickBudgetMs = 10;
   const vmCompiler = createIsolatedVmCompiler(tickBudgetMs);
 
   let benchmarkOut;

@@ -11,6 +11,7 @@
 <body class="cockpit-body arena-page">
   <header class="app-header arena-header">
     <div class="brand-group arena-brand-group">
+      <span class="brand-mark" aria-hidden="true"></span>
       <h1 class="brand-title">电子斗蛐蛐</h1>
       <a href="/" class="btn btn-secondary btn-sm">编程工作台</a>
       <button type="button" id="copy-lan-url-btn" class="lan-url-chip" title="点击一键复制局域网参战地址">
@@ -46,75 +47,37 @@
   </header>
 
   <main class="arena-cockpit">
-    <section class="contain-panel arena-viewport-col" aria-label="实时战术战场视口">
-      <div id="arena-stage-frame" class="canvas-frame arena-stage-frame">
-        <canvas id="arena-canvas" class="arena-canvas" width="960" height="600" aria-label="电子斗蛐蛐实时战斗画布"></canvas>
-
-        <!-- Top-Left Live Combatant HUD Strip -->
-        <div class="hud-layer hud-top-left">
-          <div id="combatant-hud-strip" class="combatant-hud-strip" aria-label="参战坦克实时状态"></div>
-        </div>
-
-        <!-- Top-Center Match Banner, Mutator Pill & Bullet-Time Alert -->
-        <div class="hud-layer hud-top-center">
-          <div id="match-banner" class="hud-banner-pill">等待参战坦克集结...</div>
+    <section id="arena-viewport-col" class="contain-panel arena-viewport-col" aria-label="实时战术战场视口">
+      <!-- Dedicated Non-Overlapping Top Broadcast Strip (OUTSIDE canvas so map sightlines stay 100% unobstructed) -->
+      <div id="stage-broadcast-bar" class="stage-broadcast-bar" role="region" aria-label="战场实时播报栏">
+        <div class="broadcast-bar-left">
+          <div id="match-banner" class="broadcast-match-pill">等待参战坦克集结...</div>
           <div id="mutator-banner" class="mutator-banner-pill" hidden aria-live="polite"></div>
           <div id="bullet-time-banner" class="bullet-time-banner hud-pulse" hidden aria-live="polite">
             <span class="bullet-time-tag">BULLET TIME · 0.25x</span>
-            <span class="bullet-time-sub">绝杀瞬间慢放</span>
+            <span class="bullet-time-sub">绝杀慢放</span>
+          </div>
+          <div id="sudden-death-banner" class="sudden-death-banner hud-pulse" hidden aria-live="polite">
+            绝杀边界收缩中 · 离开安全区将持续受损
           </div>
         </div>
 
-        <!-- Top-Right Connection Pills & Kill Feed Toasts -->
-        <div class="hud-layer hud-top-right">
-          <button type="button" id="restore-dock-btn" class="btn btn-secondary btn-sm hud-restore-dock-btn" aria-controls="arena-dock" hidden>[Z] 展开侧栏</button>
+        <div class="broadcast-bar-right">
+          <div id="kill-feed-toasts" class="kill-feed-ticker" aria-live="polite"></div>
           <div class="hud-status-pills">
             <span id="ws-status-pill" class="badge">连接中...</span>
             <span id="replay-mode-pill" class="badge badge-warning" hidden>回放模式</span>
             <button type="button" id="open-awards-btn" class="btn btn-secondary btn-sm" hidden>查看封神榜</button>
-          </div>
-          <div id="kill-feed-toasts" class="kill-feed-toasts" aria-live="polite"></div>
-        </div>
-
-        <!-- Bottom Sudden-Death & Host Action Feedback -->
-        <div id="sudden-death-banner" class="sudden-death-banner hud-pulse" hidden aria-live="polite">
-          ⚡ 绝杀电网收缩中 · 离开安全区将持续扣血
-        </div>
-        <div id="action-feedback" class="status-banner arena-action-feedback" hidden aria-live="polite"></div>
-
-        <!-- Bottom Floating Replay Player Bar -->
-        <div id="replay-player-bar" class="replay-player-bar hud-enter" hidden>
-          <div class="replay-controls-row">
-            <button type="button" id="replay-play-pause-btn" class="btn btn-primary btn-sm">暂停</button>
-            <label for="replay-scrubber" class="sr-only">回放进度条</label>
-            <input id="replay-scrubber" class="replay-scrubber" type="range" min="0" max="0" value="0">
-            <span id="replay-time-text" class="mono-num hud-time-text">00:00 / 00:00</span>
-          </div>
-          <div class="replay-controls-row">
-            <fieldset class="radio-fieldset replay-speed-fieldset">
-              <legend class="sr-only">回放倍速</legend>
-              <div class="radio-group">
-                <label class="radio-option">
-                  <input type="radio" name="replaySpeed" value="0.5">
-                  <span>0.5x</span>
-                </label>
-                <label class="radio-option">
-                  <input type="radio" name="replaySpeed" value="1" checked>
-                  <span>1x</span>
-                </label>
-                <label class="radio-option">
-                  <input type="radio" name="replaySpeed" value="2">
-                  <span>2x</span>
-                </label>
-              </div>
-            </fieldset>
-            <button type="button" id="replay-bar-export-video-btn" class="btn btn-primary btn-sm">导出高清视频</button>
-            <button type="button" id="replay-bar-export-btn" class="btn btn-secondary btn-sm">导出回放 (.json)</button>
-            <button type="button" id="replay-exit-btn" class="btn btn-danger btn-sm">退出回放返回直播</button>
+            <button type="button" id="restore-dock-btn" class="btn btn-secondary btn-sm" aria-controls="arena-dock" hidden>[Z] 展开侧栏</button>
           </div>
         </div>
+      </div>
 
-        <!-- Center-Bottom Floating Post-Bout Podium Card -->
+      <!-- 100% Unobstructed Pure 2D Tabletop Battlefield Canvas -->
+      <div id="arena-stage-frame" class="canvas-frame arena-stage-frame">
+        <canvas id="arena-canvas" class="arena-canvas" width="960" height="600" aria-label="电子斗蛐蛐实时战斗画布"></canvas>
+
+        <!-- Post-Bout Podium Card (shown only after round ends, dismissible) -->
         <section id="aftermath-panel" class="card aftermath-card hud-enter" hidden aria-label="赛后封神榜">
           <div class="card-header">
             <div>
@@ -130,6 +93,44 @@
           <div id="aftermath-awards-grid" class="awards-grid"></div>
           <div id="aftermath-payouts-wrap" class="payouts-strip"></div>
         </section>
+      </div>
+
+      <!-- Dedicated Non-Overlapping Bottom Combatant Telemetry Strip & Feedback (OUTSIDE canvas) -->
+      <div id="stage-combatant-bar" class="stage-combatant-bar" role="region" aria-label="参战坦克实时状态栏">
+        <div id="combatant-hud-strip" class="combatant-hud-strip" aria-label="参战坦克实时状态"></div>
+        <div id="action-feedback" class="status-banner arena-action-feedback" hidden aria-live="polite"></div>
+      </div>
+
+      <!-- Docked Replay Player Bar (sits cleanly outside the map canvas) -->
+      <div id="replay-player-bar" class="replay-player-bar hud-enter" hidden>
+        <div class="replay-controls-row">
+          <button type="button" id="replay-play-pause-btn" class="btn btn-primary btn-sm">暂停</button>
+          <label for="replay-scrubber" class="sr-only">回放进度条</label>
+          <input id="replay-scrubber" class="replay-scrubber" type="range" min="0" max="0" value="0">
+          <span id="replay-time-text" class="mono-num hud-time-text">00:00 / 00:00</span>
+        </div>
+        <div class="replay-controls-row">
+          <fieldset class="radio-fieldset replay-speed-fieldset">
+            <legend class="sr-only">回放倍速</legend>
+            <div class="radio-group">
+              <label class="radio-option">
+                <input type="radio" name="replaySpeed" value="0.5">
+                <span>0.5x</span>
+              </label>
+              <label class="radio-option">
+                <input type="radio" name="replaySpeed" value="1" checked>
+                <span>1x</span>
+              </label>
+              <label class="radio-option">
+                <input type="radio" name="replaySpeed" value="2">
+                <span>2x</span>
+              </label>
+            </div>
+          </fieldset>
+          <button type="button" id="replay-bar-export-video-btn" class="btn btn-primary btn-sm">导出高清视频</button>
+          <button type="button" id="replay-bar-export-btn" class="btn btn-secondary btn-sm">导出回放 (.json)</button>
+          <button type="button" id="replay-exit-btn" class="btn btn-danger btn-sm">退出回放返回直播</button>
+        </div>
       </div>
 
       <!-- Compact Stage Control Rail: Direct Mode/Map Configuration & Viewport Toggles -->
@@ -148,27 +149,27 @@
             </select>
           </label>
           <label class="rail-select-wrap" for="quick-map-style-select">
-            <span class="rail-label">地图</span>
+            <span class="rail-label">地形</span>
             <select id="quick-map-style-select" name="quickMapStyle" class="rail-select">
-              <option value="classic">经典迷宫</option>
+              <option value="classic" selected>经典迷宫</option>
               <option value="crossfire">十字竞技场</option>
               <option value="fortress">对称堡垒</option>
               <option value="pillars">矩阵柱阵</option>
               <option value="corridors">折光长廊</option>
               <option value="open_brawl">开阔乱斗</option>
-              <option value="random">每局随机</option>
+              <option value="random">随机地形轮换</option>
             </select>
           </label>
           <label class="rail-select-wrap" for="quick-map-theme-select">
-            <span class="rail-label">配色</span>
+            <span class="rail-label">台面</span>
             <select id="quick-map-theme-select" name="quickMapTheme" class="rail-select">
-              <option value="auto">随图搭配</option>
-              <option value="slate">玄铁工坊</option>
-              <option value="sandstone">荒漠沙盘</option>
-              <option value="blueprint">工程蓝图</option>
-              <option value="concrete">工业水泥</option>
-              <option value="forest">林地要塞</option>
-              <option value="monochrome">极简素描</option>
+              <option value="auto" selected>随地图自动配色</option>
+              <option value="ivory">包豪斯纸台</option>
+              <option value="sandstone">北非沙盘</option>
+              <option value="olive">陆军战术绿</option>
+              <option value="drafting">建筑蓝图</option>
+              <option value="concrete">工业混凝</option>
+              <option value="obsidian">暗墨石板</option>
             </select>
           </label>
         </div>
@@ -257,7 +258,7 @@
             <div class="card-header">
               <div>
                 <h2 class="card-title">参赛坦克与阵营指派</h2>
-                <p class="card-subtitle">可随时开关出战、指定所属阵营或移除坦克</p>
+                <p class="card-subtitle">随时开关出战、指派阵营，或点「改代码」编辑</p>
               </div>
               <span id="combatant-count-badge" class="badge mono-num">0 台出战 / 上限 10</span>
             </div>
@@ -345,7 +346,7 @@
           <section class="card dock-card" aria-label="实时击杀播报流">
             <div class="card-header">
               <h2 class="card-title">实时战报流水</h2>
-              <span class="card-subtitle">折射盲狙 · 回旋镖自杀 · 地雷伏击 · 电网淘汰</span>
+              <span class="card-subtitle">折射盲狙 · 蓄力激光 · 破甲高爆 · 斥力反杀 · 边界淘汰</span>
             </div>
             <ul id="kill-feed-list" class="kill-feed-list">
               <li class="muted-text">尚无战报事件，开战后将实时滚动播报。</li>
@@ -386,30 +387,30 @@
         </fieldset>
 
         <fieldset class="radio-fieldset">
-          <legend>地图样式与配色</legend>
+          <legend>地图地形与桌面配色</legend>
           <div class="settings-map-grid">
             <div class="field-group">
-              <label for="cfg-map-style-select" class="field-label">战场地形结构</label>
+              <label for="cfg-map-style-select" class="field-label">地图地形样式</label>
               <select id="cfg-map-style-select" name="mapStyle">
-                <option value="classic">经典迷宫 (classic)</option>
+                <option value="classic" selected>经典迷宫 (classic)</option>
                 <option value="crossfire">十字竞技场 (crossfire)</option>
                 <option value="fortress">对称堡垒 (fortress)</option>
                 <option value="pillars">矩阵柱阵 (pillars)</option>
                 <option value="corridors">折光长廊 (corridors)</option>
                 <option value="open_brawl">开阔乱斗 (open_brawl)</option>
-                <option value="random">每局随机地形 (random)</option>
+                <option value="random">随机地形轮换 (random)</option>
               </select>
             </div>
             <div class="field-group">
-              <label for="cfg-map-theme-select" class="field-label">地图视觉风格</label>
+              <label for="cfg-map-theme-select" class="field-label">战术台面配色</label>
               <select id="cfg-map-theme-select" name="mapTheme">
-                <option value="auto">随地形自动搭配 (auto)</option>
-                <option value="slate">玄铁工坊 (slate)</option>
-                <option value="sandstone">荒漠沙盘 (sandstone)</option>
-                <option value="blueprint">工程蓝图 (blueprint)</option>
-                <option value="concrete">工业水泥 (concrete)</option>
-                <option value="forest">林地要塞 (forest)</option>
-                <option value="monochrome">极简素描 (monochrome)</option>
+                <option value="auto" selected>随地图自动配色 (auto)</option>
+                <option value="ivory">包豪斯纸台 (ivory)</option>
+                <option value="sandstone">北非沙盘 (sandstone)</option>
+                <option value="olive">陆军战术绿 (olive)</option>
+                <option value="drafting">建筑蓝图 (drafting)</option>
+                <option value="concrete">工业混凝 (concrete)</option>
+                <option value="obsidian">暗墨石板 (obsidian)</option>
               </select>
             </div>
           </div>
@@ -455,9 +456,9 @@
           </div>
 
           <div class="param-field">
-            <label for="cfg-betting-seconds" class="field-label">竞猜押注时长</label>
+            <label for="cfg-betting-seconds" class="field-label">竞猜押注时长（0 为关闭）</label>
             <div class="param-input-wrap">
-              <input id="cfg-betting-seconds" name="bettingSeconds" class="param-numeric-input" data-numeric-param type="text" inputmode="numeric" pattern="[0-9]+" value="8" data-min="0" data-max="60" data-label="竞猜押注时长" autocomplete="off">
+              <input id="cfg-betting-seconds" name="bettingSeconds" class="param-numeric-input" data-numeric-param type="text" inputmode="numeric" pattern="[0-9]+" value="0" data-min="0" data-max="60" data-label="竞猜押注时长" autocomplete="off">
               <span class="param-unit">秒</span>
             </div>
           </div>
@@ -497,7 +498,7 @@
           <div class="param-field">
             <label for="cfg-tick-budget" class="field-label">单帧沙盒算力预算</label>
             <div class="param-input-wrap">
-              <input id="cfg-tick-budget" name="tickBudgetMs" class="param-numeric-input" data-numeric-param type="text" inputmode="numeric" pattern="[0-9]+" value="5" data-min="2" data-max="25" data-label="单帧沙盒算力预算" autocomplete="off">
+              <input id="cfg-tick-budget" name="tickBudgetMs" class="param-numeric-input" data-numeric-param type="text" inputmode="numeric" pattern="[0-9]+" value="10" data-min="2" data-max="25" data-label="单帧沙盒算力预算" autocomplete="off">
               <span class="param-unit">ms</span>
             </div>
           </div>

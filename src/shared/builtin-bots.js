@@ -21,16 +21,24 @@ export const BUILTIN_BOTS = [
     id: 'builtin-geometry',
     name: '几何学助教',
     author: '系统助教',
-    color: '#0ea5e9',
-    accentColor: '#7dd3fc',
+    color: '#265c8a',
+    accentColor: '#d7e3ee',
+    chassisStyle: 'ztz99a',
+    treadStyle: 'neon',
+    barrelColor: '#2d3740',
+    bulletColor: '#1f649e',
+    treadColor: '#667582',
     introTaunt: '算好入射角了',
     killTaunt: '几何学胜利！',
-    description: '优先寻找安全折射线，并在透视镜中实时绘制反弹瞄准射线。',
+    description: '优先寻找安全折射线，配合独立炮塔边走位边绘制反弹瞄准射线。',
     code: `function onTick(state, memory, utils) {
   const { me, enemies, bullets, powerups, map, suddenDeathRect } = state;
   const debugDraw = [];
+  const turretAng = Number.isFinite(me.turretAngle) ? me.turretAngle : me.angle;
 
   const threat = utils.predictIncomingBullet(me, bullets, map, 28);
+  const foe = utils.nearest(me, enemies);
+  const fallbackAim = foe ? Math.atan2(foe.y - me.y, foe.x - me.x) : null;
   if (threat) {
     const evade = utils.bestEvadeAngle(me, bullets, map);
     debugDraw.push({
@@ -39,13 +47,25 @@ export const BUILTIN_BOTS = [
       y1: me.y,
       x2: me.x + Math.cos(evade) * 48,
       y2: me.y + Math.sin(evade) * 48,
-      color: '#facc15',
+      color: '#b87314',
     });
-    return utils.moveTowardAngle(me, evade, { debugDraw });
+    return utils.driveAndAim(me, evade, fallbackAim, { shoot: false, debugDraw });
   }
 
-  const shot = utils.findBounceShot(me, enemies, map, { maxBounces: 2, avoidSelfHit: true });
+  let shot = null;
+  if (me.ammo > 0 && me.fireCooldown <= 4) {
+    if (memory.lastShotTick === undefined || state.tick - memory.lastShotTick >= 4) {
+      shot = utils.findBounceShot(me, enemies, map, { maxBounces: 2, avoidSelfHit: true });
+      memory.lastShot = shot ? { angle: shot.angle, path: shot.path } : null;
+      memory.lastShotTick = state.tick;
+    } else {
+      shot = memory.lastShot || null;
+    }
+  }
+  let aimTarget = null;
+  let wantShoot = false;
   if (shot) {
+    aimTarget = shot.angle;
     for (let i = 0; i < shot.path.length - 1; i++) {
       debugDraw.push({
         type: 'line',
@@ -53,17 +73,16 @@ export const BUILTIN_BOTS = [
         y1: shot.path[i].y,
         x2: shot.path[i + 1].x,
         y2: shot.path[i + 1].y,
-        color: '#38bdf8',
+        color: '#265c8a',
       });
     }
     const lastPt = shot.path[shot.path.length - 1];
-    debugDraw.push({ type: 'circle', x: lastPt.x, y: lastPt.y, r: 16, color: '#38bdf8' });
+    debugDraw.push({ type: 'circle', x: lastPt.x, y: lastPt.y, r: 16, color: '#265c8a' });
+    wantShoot = Math.abs(utils.angleDiff(turretAng, shot.angle)) < 0.095 && me.fireCooldown === 0 && me.ammo > 0;
+  }
 
-    const aligned = Math.abs(utils.angleDiff(me.angle, shot.angle)) < 0.1;
-    return utils.turnToward(me, shot.angle, {
-      shoot: aligned && me.fireCooldown === 0 && me.ammo > 0,
-      debugDraw,
-    });
+  if (shot) {
+    return utils.aimTurretToward(me, shot.angle, { shoot: wantShoot, debugDraw });
   }
 
   if (suddenDeathRect && suddenDeathRect.active) {
@@ -79,76 +98,97 @@ export const BUILTIN_BOTS = [
       me.y > suddenDeathRect.y + suddenDeathRect.height - margin
     ) {
       const step = utils.findMazeNextStep(me, safeCenter, map);
-      return utils.driveTowardPoint(me, step, { debugDraw });
+      return utils.driveAndAim(me, step, aimTarget ?? fallbackAim, { shoot: wantShoot, debugDraw });
     }
   }
 
   const crate = utils.nearest(me, powerups);
-  const foe = utils.nearest(me, enemies);
   const goal = crate && (!foe || utils.distance(me, crate) < 180) ? crate : foe;
   if (goal) {
-    const wp = utils.findMazeNextStep(me, goal, map);
-    debugDraw.push({ type: 'line', x1: me.x, y1: me.y, x2: wp.x, y2: wp.y, color: '#7dd3fc' });
-    return utils.driveTowardPoint(me, wp, { debugDraw });
+    let wp = memory.wp;
+    if (!wp || state.tick - (memory.wpTick || -99) >= 4) {
+      wp = utils.findMazeNextStep(me, goal, map);
+      memory.wp = wp;
+      memory.wpTick = state.tick;
+    }
+    debugDraw.push({ type: 'line', x1: me.x, y1: me.y, x2: wp.x, y2: wp.y, color: '#5b82a6' });
+    return utils.driveAndAim(me, wp, aimTarget ?? fallbackAim, { shoot: wantShoot, debugDraw });
   }
 
-  return { throttle: 0, turn: 0.4, shoot: false, debugDraw };
+  return { throttle: 0, turn: 0.4, turretTurn: 0.5, shoot: false, debugDraw };
 }`,
   },
   {
     id: 'builtin-berserker',
-    name: '莽夫推土机',
+    name: '虎式重装突击',
     author: '系统助教',
-    color: '#ef4444',
-    accentColor: '#fca5a5',
-    introTaunt: '正面硬刚！',
-    killTaunt: '碾过去了！',
-    description: '全速沿最短迷宫路径扑向最近对手，只要见缝就开炮压制。',
+    color: '#c93424',
+    accentColor: '#f2d3a8',
+    chassisStyle: 'tiger',
+    treadStyle: 'flame',
+    barrelColor: '#3a3d40',
+    bulletColor: '#d9381e',
+    treadColor: '#7a6c5d',
+    introTaunt: '正面碾压！',
+    killTaunt: '主炮清场！',
+    description: '全速沿最短迷宫路径推进，独立炮塔全程锁定最近目标行进间开火。',
     code: `function onTick(state, memory, utils) {
   const { me, enemies, bullets, powerups, map } = state;
   const debugDraw = [];
+  const turretAng = Number.isFinite(me.turretAngle) ? me.turretAngle : me.angle;
+
+  const foe = utils.nearest(me, enemies);
+  const directAngle = foe ? Math.atan2(foe.y - me.y, foe.x - me.x) : null;
+  const hasLos = foe ? utils.hasLineOfSight(me, foe, map) : false;
+  const wantShoot =
+    hasLos &&
+    directAngle !== null &&
+    Math.abs(utils.angleDiff(turretAng, directAngle)) < 0.16 &&
+    me.fireCooldown === 0 &&
+    me.ammo > 0;
 
   const threat = utils.predictIncomingBullet(me, bullets, map, 14);
   if (threat) {
     const evade = utils.bestEvadeAngle(me, bullets, map);
-    return utils.moveTowardAngle(me, evade, { debugDraw });
+    return utils.driveAndAim(me, evade, directAngle, { shoot: wantShoot, debugDraw });
   }
 
-  const foe = utils.nearest(me, enemies);
   if (!foe) {
-    return { throttle: 0, turn: 0.6, shoot: false, debugDraw };
+    return { throttle: 0, turn: 0.5, turretTurn: 0.7, shoot: false, debugDraw };
   }
 
   const crate = utils.nearest(me, powerups);
   const target = crate && utils.distance(me, crate) < 110 ? crate : foe;
-  const wp = utils.findMazeNextStep(me, target, map);
-
-  debugDraw.push({ type: 'line', x1: me.x, y1: me.y, x2: wp.x, y2: wp.y, color: '#f87171' });
-  debugDraw.push({ type: 'circle', x: foe.x, y: foe.y, r: 18, color: '#ef4444' });
-
-  const directAngle = Math.atan2(foe.y - me.y, foe.x - me.x);
-  const hasLos = utils.hasLineOfSight(me, foe, map);
-  if (hasLos) {
-    const aimed = Math.abs(utils.angleDiff(me.angle, directAngle)) < 0.22;
-    const cmd = utils.driveTowardPoint(me, foe, {
-      shoot: aimed && me.fireCooldown === 0 && me.ammo > 0,
-      debugDraw,
-    });
-    return cmd;
+  let wp = hasLos && target === foe ? foe : memory.wp;
+  if (!(hasLos && target === foe) && (!wp || state.tick - (memory.wpTick || -99) >= 4)) {
+    wp = utils.findMazeNextStep(me, target, map);
+    memory.wp = wp;
+    memory.wpTick = state.tick;
   }
 
-  return utils.driveTowardPoint(me, wp, { debugDraw });
+  debugDraw.push({ type: 'line', x1: me.x, y1: me.y, x2: wp.x, y2: wp.y, color: '#c93424' });
+  debugDraw.push({ type: 'circle', x: foe.x, y: foe.y, r: 18, color: '#d9381e' });
+
+  return utils.driveAndAim(me, wp, directAngle, {
+    shoot: wantShoot,
+    debugDraw,
+  });
 }`,
   },
   {
     id: 'builtin-camper',
     name: '转角老六',
     author: '系统助教',
-    color: '#10b981',
-    accentColor: '#6ee7b7',
+    color: '#3b6b50',
+    accentColor: '#d6dfc8',
+    chassisStyle: 'challenger',
+    treadStyle: 'pixel',
+    barrelColor: '#2c3630',
+    bulletColor: '#2c7a52',
+    treadColor: '#637065',
     introTaunt: '转角遇到爱',
-    killTaunt: '老六偷袭成功',
-    description: '抢占道具箱与安全区拐角，利用墙体遮挡打出阴险盲狙折射。',
+    killTaunt: '折射盲狙成功',
+    description: '抢占道具箱与安全区拐角，经典车体联动卡位并伺机打出冷枪折射。',
     code: `function onTick(state, memory, utils) {
   const { me, enemies, bullets, powerups, map, suddenDeathRect } = state;
   const debugDraw = [];
@@ -178,11 +218,20 @@ export const BUILTIN_BOTS = [
   const crate = utils.nearest(me, powerups);
   if (crate && utils.distance(me, crate) < 220) {
     const wp = utils.findMazeNextStep(me, crate, map);
-    debugDraw.push({ type: 'line', x1: me.x, y1: me.y, x2: wp.x, y2: wp.y, color: '#34d399' });
+    debugDraw.push({ type: 'line', x1: me.x, y1: me.y, x2: wp.x, y2: wp.y, color: '#3b6b50' });
     return utils.driveTowardPoint(me, wp, { debugDraw });
   }
 
-  const shot = utils.findBounceShot(me, enemies, map, { maxBounces: 2, avoidSelfHit: true });
+  let shot = null;
+  if (me.ammo > 0 && me.fireCooldown <= 4) {
+    if (memory.lastShotTick === undefined || state.tick - memory.lastShotTick >= 4) {
+      shot = utils.findBounceShot(me, enemies, map, { maxBounces: 2, avoidSelfHit: true });
+      memory.lastShot = shot ? { angle: shot.angle, path: shot.path } : null;
+      memory.lastShotTick = state.tick;
+    } else {
+      shot = memory.lastShot || null;
+    }
+  }
   if (shot) {
     for (let i = 0; i < shot.path.length - 1; i++) {
       debugDraw.push({
@@ -191,12 +240,11 @@ export const BUILTIN_BOTS = [
         y1: shot.path[i].y,
         x2: shot.path[i + 1].x,
         y2: shot.path[i + 1].y,
-        color: '#10b981',
+        color: '#2c7a52',
       });
     }
-    const aligned = Math.abs(utils.angleDiff(me.angle, shot.angle)) < 0.09;
     return utils.turnToward(me, shot.angle, {
-      shoot: aligned && me.fireCooldown === 0 && me.ammo > 0,
+      shoot: Math.abs(utils.angleDiff(me.angle, shot.angle)) < 0.09 && me.fireCooldown === 0,
       debugDraw,
     });
   }
@@ -207,59 +255,44 @@ export const BUILTIN_BOTS = [
     return utils.driveTowardPoint(me, wp, { debugDraw });
   }
 
-  return { throttle: 0, turn: 0.35, shoot: false, debugDraw };
+  return { throttle: 0, turn: 0.25, shoot: false, debugDraw };
 }`,
   },
   {
     id: 'builtin-duelist',
     name: '凌波游侠',
     author: '系统助教',
-    color: '#a855f7',
-    accentColor: '#d8b4fe',
+    color: '#6b4c7a',
+    accentColor: '#e4d8eb',
+    chassisStyle: 'leclerc',
+    treadStyle: 'stealth',
+    barrelColor: '#332c38',
+    bulletColor: '#7d4c96',
+    treadColor: '#6e6373',
     introTaunt: '打不着我吧',
-    killTaunt: '身法带走！',
-    description: '高优先级弹道预警与倒车蛇皮走位，兼顾护盾散弹与灵活侧翼切入。',
+    killTaunt: '行进间带走！',
+    description: '高机动倒车蛇皮拉扯，独立炮塔边闪避边精准点射。',
     code: `function onTick(state, memory, utils) {
-  const { me, enemies, bullets, powerups, mines, map, suddenDeathRect } = state;
+  const { me, enemies, bullets, powerups, map, suddenDeathRect } = state;
   const debugDraw = [];
 
-  // Dodge nearby enemy mines first.
-  for (let i = 0; i < mines.length; i++) {
-    const mine = mines[i];
-    if (mine.ownerId !== me.id && utils.distance(me, mine) < 55) {
-      const away = Math.atan2(me.y - mine.y, me.x - mine.x);
-      return utils.moveTowardAngle(me, away, { debugDraw });
-    }
-  }
+  const turretAng = Number.isFinite(me.turretAngle) ? me.turretAngle : me.angle;
+  const foe = utils.nearest(me, enemies);
+  const fallbackAim = foe ? Math.atan2(foe.y - me.y, foe.x - me.x) : null;
 
   const threat = utils.predictIncomingBullet(me, bullets, map, 34);
   if (threat) {
     const evade = utils.bestEvadeAngle(me, bullets, map);
-    debugDraw.push({ type: 'circle', x: threat.hitX, y: threat.hitY, r: 10, color: '#f43f5e' });
+    debugDraw.push({ type: 'circle', x: threat.hitX, y: threat.hitY, r: 10, color: '#c93424' });
     debugDraw.push({
       type: 'line',
       x1: me.x,
       y1: me.y,
       x2: me.x + Math.cos(evade) * 52,
       y2: me.y + Math.sin(evade) * 52,
-      color: '#c084fc',
+      color: '#6b4c7a',
     });
-    return utils.moveTowardAngle(me, evade, { debugDraw });
-  }
-
-  const shot = utils.findBounceShot(me, enemies, map, { maxBounces: 1, avoidSelfHit: true });
-  if (shot && Math.abs(utils.angleDiff(me.angle, shot.angle)) < 0.14 && me.fireCooldown === 0 && me.ammo > 0) {
-    for (let i = 0; i < shot.path.length - 1; i++) {
-      debugDraw.push({
-        type: 'line',
-        x1: shot.path[i].x,
-        y1: shot.path[i].y,
-        x2: shot.path[i + 1].x,
-        y2: shot.path[i + 1].y,
-        color: '#d8b4fe',
-      });
-    }
-    return utils.turnToward(me, shot.angle, { shoot: true, debugDraw });
+    return utils.driveAndAim(me, evade, fallbackAim, { shoot: false, debugDraw });
   }
 
   if (suddenDeathRect && suddenDeathRect.active) {
@@ -274,28 +307,57 @@ export const BUILTIN_BOTS = [
       me.y > suddenDeathRect.y + suddenDeathRect.height - 40
     ) {
       const wp = utils.findMazeNextStep(me, safeCenter, map);
-      return utils.driveTowardPoint(me, wp, { debugDraw });
+      return utils.driveAndAim(me, wp, fallbackAim, { shoot: false, debugDraw });
+    }
+  }
+
+  let shot = null;
+  if (me.ammo > 0 && me.fireCooldown <= 4) {
+    if (memory.lastShotTick === undefined || state.tick - memory.lastShotTick >= 4) {
+      shot = utils.findBounceShot(me, enemies, map, { maxBounces: 1, avoidSelfHit: true });
+      memory.lastShot = shot ? { angle: shot.angle, path: shot.path } : null;
+      memory.lastShotTick = state.tick;
+    } else {
+      shot = memory.lastShot || null;
+    }
+  }
+  const aimAngle = shot ? shot.angle : fallbackAim;
+  const wantShoot =
+    Boolean(shot) &&
+    Math.abs(utils.angleDiff(turretAng, shot.angle)) < 0.12 &&
+    me.fireCooldown === 0 &&
+    me.ammo > 0;
+  if (shot) {
+    for (let i = 0; i < shot.path.length - 1; i++) {
+      debugDraw.push({
+        type: 'line',
+        x1: shot.path[i].x,
+        y1: shot.path[i].y,
+        x2: shot.path[i + 1].x,
+        y2: shot.path[i + 1].y,
+        color: '#7d4c96',
+      });
     }
   }
 
   const crate = utils.nearest(me, powerups);
   if (crate && utils.distance(me, crate) < 200) {
     const wp = utils.findMazeNextStep(me, crate, map);
-    return utils.driveTowardPoint(me, wp, { debugDraw });
+    return utils.driveAndAim(me, wp, aimAngle, { shoot: wantShoot, debugDraw });
   }
 
-  if (shot) {
-    return utils.turnToward(me, shot.angle, { shoot: false, debugDraw });
-  }
-
-  const foe = utils.nearest(me, enemies);
   if (foe) {
-    const wp = utils.findMazeNextStep(me, foe, map);
-    debugDraw.push({ type: 'line', x1: me.x, y: me.y, x2: wp.x, y: wp.y, color: '#a855f7' });
-    return utils.driveTowardPoint(me, wp, { debugDraw });
+    let wp = memory.wp;
+    if (!wp || state.tick - (memory.wpTick || -99) >= 4) {
+      wp = utils.findMazeNextStep(me, foe, map);
+      memory.wp = wp;
+      memory.wpTick = state.tick;
+    }
+    debugDraw.push({ type: 'line', x1: me.x, y1: me.y, x2: wp.x, y2: wp.y, color: '#6b4c7a' });
+    return utils.driveAndAim(me, wp, aimAngle, { shoot: wantShoot, debugDraw });
   }
 
-  return { throttle: 0.4, turn: 0.5, shoot: false, debugDraw };
+  return { throttle: 0.4, turn: 0.5, turretTurn: 0.6, shoot: false, debugDraw };
 }`,
   },
 ];
@@ -307,38 +369,76 @@ export const STARTER_TEMPLATES = [
   {
     id: 'starter-hunter',
     label: '追踪游击手',
-    summary: '迷宫寻路追击 + 直视开火 + 基础闪避（经典 v1 模板）',
+    summary: '迷宫寻路追击 + 独立炮塔行进间锁定直瞄开火',
     code: `function onTick(state, memory, utils) {
   const { me, enemies, bullets, map } = state;
+  const turretAng = Number.isFinite(me.turretAngle) ? me.turretAngle : me.angle;
+  const target = utils.nearest(me, enemies);
+  const aim = target ? Math.atan2(target.y - me.y, target.x - me.x) : null;
+  const canFire =
+    target &&
+    utils.hasLineOfSight(me, target, map) &&
+    Math.abs(utils.angleDiff(turretAng, aim)) < 0.12 &&
+    me.fireCooldown === 0 &&
+    me.ammo > 0;
+
   const threat = utils.predictIncomingBullet(me, bullets, map, 25);
   if (threat) {
-    return utils.moveTowardAngle(me, utils.bestEvadeAngle(me, bullets, map));
+    return utils.driveAndAim(me, utils.bestEvadeAngle(me, bullets, map), aim, { shoot: canFire });
   }
 
-  const target = utils.nearest(me, enemies);
   if (!target) {
-    return { throttle: 0, turn: 0.5, shoot: false };
-  }
-
-  if (utils.hasLineOfSight(me, target, map)) {
-    const aim = Math.atan2(target.y - me.y, target.x - me.x);
-    const aligned = Math.abs(utils.angleDiff(me.angle, aim)) < 0.14;
-    return utils.turnToward(me, aim, { shoot: aligned && me.ammo > 0 });
+    return { throttle: 0, turn: 0.4, turretTurn: 0.6, shoot: false };
   }
 
   const next = utils.findMazeNextStep(me, target, map);
-  return utils.driveTowardPoint(me, next);
+  return utils.driveAndAim(me, next, aim, { shoot: canFire });
 }`,
   },
   {
     id: 'starter-bouncer',
     label: '几何狙击手 v2',
-    summary: 'leadShot 提前量预判 + 预算守卫 + 折射安全验证（Bot API v2）',
+    summary: 'leadShot 提前量预判 + 独立炮塔行进间折射击杀（Bot API v2）',
     code: `function onTick(state, memory, utils) {
   const { me, enemies, bullets, map } = state;
   const rules = state.rules || {};
   const tps = rules.tps || 60;
+  const turretAng = Number.isFinite(me.turretAngle) ? me.turretAngle : me.angle;
   const debugDraw = [];
+
+  const foe = utils.nearest(me, enemies);
+  const bulletSpeed =
+    me.specialWeapon === 'LASER'
+      ? (rules.bulletSpeed || 235) * (rules.laserSpeedMultiplier || 2.1)
+      : (rules.bulletSpeed || 235);
+
+  let shot = foe
+    ? utils.leadShot(me, foe, map, {
+        bulletSpeed,
+        tps,
+        maxBounces: 1,
+        avoidSelfHit: true,
+        maxInterceptTicks: 150,
+      })
+    : null;
+  if (!shot && foe && utils.budgetLeft() > 1.5) {
+    shot = utils.findBounceShot(me, enemies, map, { maxBounces: 2, avoidSelfHit: true });
+  }
+
+  const aimAng = shot ? shot.angle : foe ? Math.atan2(foe.y - me.y, foe.x - me.x) : null;
+  let wantShoot = false;
+  if (shot) {
+    const end = shot.aimPoint || (shot.path && shot.path[shot.path.length - 1]);
+    if (end) {
+      debugDraw.push({ type: 'circle', x: end.x, y: end.y, r: 12, color: '#265c8a' });
+    }
+    const wallOk = utils.wallDistance(me, shot.angle, map, 40) > 24 || shot.bounces === 0;
+    wantShoot =
+      wallOk &&
+      Math.abs(utils.angleDiff(turretAng, shot.angle)) < 0.085 &&
+      me.fireCooldown === 0 &&
+      (me.ammo > 0 || me.specialWeapon === 'LASER' || me.specialWeapon === 'BREACHER');
+  }
 
   const threat = utils.threatAt(me, bullets, map, {
     horizonTicks: 34,
@@ -347,43 +447,17 @@ export const STARTER_TEMPLATES = [
     tps,
   });
   if (threat) {
-    return utils.moveTowardAngle(me, utils.bestEvadeAngle(me, bullets, map), { debugDraw });
+    return utils.driveAndAim(me, utils.bestEvadeAngle(me, bullets, map), aimAng, {
+      shoot: wantShoot,
+      debugDraw,
+    });
   }
 
-  const foe = utils.nearest(me, enemies);
-  if (!foe) return { throttle: 0, turn: 0.3, shoot: false, debugDraw };
-
-  const bulletSpeed =
-    me.specialWeapon === 'LASER'
-      ? (rules.bulletSpeed || 235) * (rules.laserSpeedMultiplier || 2.1)
-      : (rules.bulletSpeed || 235);
-
-  let shot = utils.leadShot(me, foe, map, {
-    bulletSpeed,
-    tps,
-    maxBounces: 1,
-    avoidSelfHit: true,
-    maxInterceptTicks: 150,
-  });
-  if (!shot && utils.budgetLeft() > 1.5) {
-    shot = utils.findBounceShot(me, enemies, map, { maxBounces: 2, avoidSelfHit: true });
-  }
-
-  if (shot) {
-    const end = shot.aimPoint || (shot.path && shot.path[shot.path.length - 1]);
-    if (end) {
-      debugDraw.push({ type: 'circle', x: end.x, y: end.y, r: 12, color: '#38bdf8' });
-    }
-    const wallOk = utils.wallDistance(me, shot.angle, map, 40) > 24 || shot.bounces === 0;
-    const ok = wallOk && Math.abs(utils.angleDiff(me.angle, shot.angle)) < 0.085;
-    if (me.fireCooldown === 0 && me.ammo > 0) {
-      return utils.turnToward(me, shot.angle, { shoot: ok, debugDraw });
-    }
-  }
+  if (!foe) return { throttle: 0, turn: 0.3, turretTurn: 0.5, shoot: false, debugDraw };
 
   const path = utils.findPath(me, foe, map);
   const wp = path.length > 0 ? path[0] : foe;
-  return utils.driveTowardPoint(me, wp, { debugDraw });
+  return utils.driveAndAim(me, wp, aimAng, { shoot: wantShoot, debugDraw });
 }`,
   },
   {
@@ -462,25 +536,29 @@ export const STARTER_TEMPLATES = [
     label: '极简空白模板',
     summary: '带 v2 字段注释的空白入口，适合直接粘贴 AI 生成代码',
     code: `function onTick(state, memory, utils) {
-  // state: { tick, timeRemaining, aliveCount, rules, suddenDeathRect, recentEvents, me, enemies, allies, bullets, powerups, mines, map }
+  // state: { tick, timeRemaining, aliveCount, rules, suddenDeathRect, recentEvents, me, enemies, allies, bullets, powerups, laserWarnings, map }
   // memory: 本局持久 JSON 对象（上限 64KB），可存放巡逻目标、防卡墙状态机等数据
-  // 返回值: { throttle: -1..1, turn: -1..1, shoot: boolean, taunt?: string, debugDraw?: [] }
-  const foe = utils.nearest(state.me, state.enemies);
+  // 返回值: { throttle: -1..1, turn: -1..1, turretTurn?: -1..1, aimAngle?: rad, shoot: boolean, taunt?: string, debugDraw?: [] }
+  const { me, enemies, map } = state;
+  const turretAng = Number.isFinite(me.turretAngle) ? me.turretAngle : me.angle;
+  const foe = utils.nearest(me, enemies);
   if (!foe) {
-    return { throttle: 0, turn: 0.3, shoot: false };
+    return { throttle: 0, turn: 0.3, turretTurn: 0.5, shoot: false };
   }
-  const path = utils.findPath(state.me, foe, state.map);
+  const path = utils.findPath(me, foe, map);
   const wp = path.length > 0 ? path[0] : foe;
-  return utils.driveTowardPoint(state.me, wp, {
-    shoot: utils.hasLineOfSight(state.me, foe, state.map) &&
-      Math.abs(utils.angleDiff(state.me.angle, Math.atan2(foe.y - state.me.y, foe.x - state.me.x))) < 0.15,
+  const aim = Math.atan2(foe.y - me.y, foe.x - me.x);
+  return utils.driveAndAim(me, wp, aim, {
+    shoot: utils.hasLineOfSight(me, foe, map) &&
+      Math.abs(utils.angleDiff(turretAng, aim)) < 0.14,
   });
 }`,
   },
 ];
 
 const V2_REFERENCE_STRATEGY_CODE = `function onTick(state, memory, utils) {
-  const { me, enemies, bullets, powerups, mines, map, suddenDeathRect } = state;
+  const { me, enemies, bullets, powerups, map, suddenDeathRect } = state;
+  const laserWarnings = Array.isArray(state.laserWarnings) ? state.laserWarnings : [];
   if (!me || !me.alive) {
     return { throttle: 0, turn: 0, shoot: false };
   }
@@ -490,6 +568,9 @@ const V2_REFERENCE_STRATEGY_CODE = `function onTick(state, memory, utils) {
   const tankRadius = rules.tankRadius || me.radius || 13;
   const baseSpeed = rules.bulletSpeed || 235;
   const laserMult = rules.laserSpeedMultiplier || 2.1;
+  const laserMaxRange = rules.laserMaxRange || 10000;
+  const laserHitRadius = rules.laserHitRadius || 2.0;
+  const breacherSpeed = rules.breacherSpeed || 440;
   const scatterSpread = rules.scatterSpreadRad || 0.18;
   const maxRuleBounces = Number.isFinite(rules.maxBounces) ? rules.maxBounces : 6;
   const selfGrace = Number.isFinite(rules.selfHitGraceTicks) ? rules.selfHitGraceTicks : 8;
@@ -534,20 +615,6 @@ const V2_REFERENCE_STRATEGY_CODE = `function onTick(state, memory, utils) {
     return action;
   }
 
-  function mineHazardPenalty(px, py) {
-    let penalty = 0;
-    for (let i = 0; i < mines.length; i++) {
-      const m = mines[i];
-      if (!m.armed && m.ownerId === me.id) continue;
-      const d = Math.hypot(px - m.x, py - m.y);
-      const safeD = (m.radius || 26) + tankRadius + 16;
-      if (d < safeD) {
-        penalty += (safeD - d) * 14;
-      }
-    }
-    return penalty;
-  }
-
   function outsideSafePenalty(px, py) {
     if (!suddenDeathRect || !suddenDeathRect.active) return 0;
     const pad = tankRadius + 14;
@@ -563,16 +630,43 @@ const V2_REFERENCE_STRATEGY_CODE = `function onTick(state, memory, utils) {
     return pen;
   }
 
-  // 2. High-priority threat evasion via threatAt + candidate position verification.
+  function laserWarningPenalty(px, py) {
+    if (laserWarnings.length === 0) return 0;
+    let penalty = 0;
+    const safeBand = tankRadius + laserHitRadius + 10;
+    for (let i = 0; i < laserWarnings.length; i++) {
+      const w = laserWarnings[i];
+      const pts = w && Array.isArray(w.points) ? w.points : null;
+      if (!pts || pts.length < 2) continue;
+      const startSeg = w.isMine ? 1 : 0;
+      for (let s = startSeg; s < pts.length - 1; s++) {
+        const ax = pts[s].x;
+        const ay = pts[s].y;
+        const sx = pts[s + 1].x - ax;
+        const sy = pts[s + 1].y - ay;
+        const lenSq = sx * sx + sy * sy;
+        if (lenSq < 1e-6) continue;
+        const t = Math.max(0, Math.min(1, ((px - ax) * sx + (py - ay) * sy) / lenSq));
+        const d = Math.hypot(px - (ax + t * sx), py - (ay + t * sy));
+        if (d < safeBand) {
+          const urgency = 1 + Math.max(0, 1 - (w.ticksRemaining || 1) / Math.max(1, w.totalChargeTicks || 15));
+          penalty += (safeBand - d) * 24 * urgency;
+        }
+      }
+    }
+    return penalty;
+  }
+
+  // 2. High-priority threat evasion via threatAt + laserWarnings.
   const immediateThreat = utils.threatAt(me, bullets, map, {
     horizonTicks: 40,
     radius: tankRadius + 5,
     selfId: me.id,
     tps,
   });
-  const nearbyMinePenalty = mineHazardPenalty(me.x, me.y);
+  const nearbyLaserPenalty = laserWarningPenalty(me.x, me.y);
 
-  if (immediateThreat || nearbyMinePenalty > 0) {
+  if (immediateThreat || nearbyLaserPenalty > 0) {
     if (immediateThreat) {
       const hitX = me.x + Math.cos(immediateThreat.incomingAngle) * -18;
       const hitY = me.y + Math.sin(immediateThreat.incomingAngle) * -18;
@@ -604,7 +698,7 @@ const V2_REFERENCE_STRATEGY_CODE = `function onTick(state, memory, utils) {
       });
       let score = fut ? fut.hitTick * 3.5 : 220;
       score += Math.min(wc, 70) * 0.45;
-      score -= mineHazardPenalty(nx, ny);
+      score -= laserWarningPenalty(nx, ny);
       score -= outsideSafePenalty(nx, ny);
       if (immediateThreat) {
         score += Math.abs(Math.sin(ang - immediateThreat.incomingAngle)) * 48;
@@ -627,19 +721,43 @@ const V2_REFERENCE_STRATEGY_CODE = `function onTick(state, memory, utils) {
       y2: me.y + Math.sin(bestAng) * 48,
       color: '#facc15',
     });
+    const evadeTurret = Number.isFinite(me.turretAngle) ? me.turretAngle : me.angle;
+    let evadeAim = null;
     let evadeShoot = false;
-    if (me.ammo > 0 && me.fireCooldown === 0 && enemies.length > 0 && utils.wallDistance(me, me.angle, map, 40) > 26) {
+    if (enemies.length > 0) {
+      let bestTarget = null;
+      let bestDist = Infinity;
       for (let i = 0; i < enemies.length; i++) {
         const e = enemies[i];
         if (!e || e.alive === false) continue;
-        const aim = Math.atan2(e.y - me.y, e.x - me.x);
-        if (Math.abs(utils.angleDiff(me.angle, aim)) < 0.1 && utils.hasLineOfSight(me, e, map)) {
+        const d = utils.distance(me, e);
+        if (utils.hasLineOfSight(me, e, map) && d < bestDist) {
+          bestDist = d;
+          bestTarget = e;
+        }
+      }
+      if (!bestTarget) bestTarget = utils.nearest(me, enemies);
+      if (bestTarget) {
+        const lead = utils.leadShot(me, bestTarget, map, {
+          bulletSpeed: baseSpeed,
+          tps,
+          maxBounces: 0,
+          avoidSelfHit: true,
+          maxInterceptTicks: 100,
+        });
+        evadeAim = lead ? lead.angle : Math.atan2(bestTarget.y - me.y, bestTarget.x - me.x);
+        if (
+          me.ammo > 0 &&
+          me.fireCooldown === 0 &&
+          utils.wallDistance(me, evadeTurret, map, 40) > 26 &&
+          Math.abs(utils.angleDiff(evadeTurret, evadeAim)) < 0.095 &&
+          (lead || utils.hasLineOfSight(me, bestTarget, map))
+        ) {
           evadeShoot = true;
-          break;
         }
       }
     }
-    return finish(utils.moveTowardAngle(me, bestAng, { shoot: evadeShoot, debugDraw }));
+    return finish(utils.driveAndAim(me, bestAng, evadeAim, { shoot: evadeShoot, debugDraw }));
   }
 
   // 3. Build single cached BFS distance field for O(1) enemy and crate evaluation.
@@ -656,28 +774,46 @@ const V2_REFERENCE_STRATEGY_CODE = `function onTick(state, memory, utils) {
   }
   rankedEnemies.sort((a, b) => a.effDist - b.effDist);
 
-  // 4. Offensive ballistics: instant 4-bounce LASER, HOMING, leadShot (0 & 1 bounce) + findBounceShot.
+  // 4. Offensive ballistics: 4-bounce unlimited telegraphed LASER, BREACHER, HOMING, leadShot + findBounceShot.
   const isLaser = me.specialWeapon === 'LASER';
   const isScatter = me.specialWeapon === 'SCATTER';
   const isHoming = me.specialWeapon === 'HOMING';
-  const shotSpeed = isLaser ? baseSpeed * laserMult : isHoming ? baseSpeed * 0.88 : baseSpeed;
-  const bounceCap = isLaser ? (rules.laserBounces || 4) : Math.min(2, maxRuleBounces);
+  const isBreacher = me.specialWeapon === 'BREACHER';
+  const shotSpeed = isLaser
+    ? baseSpeed * laserMult
+    : isBreacher
+      ? breacherSpeed
+      : isHoming
+        ? baseSpeed * 0.88
+        : baseSpeed;
+  const bounceCap = isLaser ? (rules.laserBounces || 4) : isBreacher ? 1 : Math.min(2, maxRuleBounces);
 
   let chosenShot = null;
   let chosenEnemy = rankedEnemies.length > 0 ? rankedEnemies[0].enemy : null;
 
-  if ((me.ammo > 0 || isLaser) && me.fireCooldown === 0 && rankedEnemies.length > 0) {
+  if (
+    (me.ammo > 0 || isLaser || isBreacher) &&
+    me.fireCooldown <= 6 &&
+    !me.laserChargeTicks &&
+    rankedEnemies.length > 0
+  ) {
     if (isLaser) {
-      // Instant 4-bounce refracting beam: prefer direct LOS or up to 3-bounce safe beam.
+      // 4-bounce unlimited-range telegraphed refracting beam: lead moving enemies by charge-up delay.
+      const laserLeadSec = (rules.laserChargeTicks || 15) / tps;
       for (let i = 0; i < Math.min(3, rankedEnemies.length); i++) {
         const e = rankedEnemies[i].enemy;
-        if (utils.hasLineOfSight(me, e, map)) {
+        const predPt = {
+          x: Math.max(tankRadius, Math.min(map.width - tankRadius, e.x + (e.vx || 0) * laserLeadSec)),
+          y: Math.max(tankRadius, Math.min(map.height - tankRadius, e.y + (e.vy || 0) * laserLeadSec)),
+        };
+        const targetPt = utils.hasLineOfSight(me, predPt, map) ? predPt : e;
+        if (utils.distance(me, targetPt) <= laserMaxRange - 24 && utils.hasLineOfSight(me, targetPt, map)) {
           chosenShot = {
-            angle: Math.atan2(e.y - me.y, e.x - me.x),
+            angle: Math.atan2(targetPt.y - me.y, targetPt.x - me.x),
             bounces: 0,
-            path: [{ x: me.x, y: me.y }, { x: e.x, y: e.y }],
-            aimPoint: { x: e.x, y: e.y },
-            interceptTicks: 1,
+            path: [{ x: me.x, y: me.y }, targetPt],
+            aimPoint: targetPt,
+            interceptTicks: rules.laserChargeTicks || 15,
           };
           chosenEnemy = e;
           break;
@@ -685,7 +821,8 @@ const V2_REFERENCE_STRATEGY_CODE = `function onTick(state, memory, utils) {
       }
       if (!chosenShot && utils.budgetLeft() > 1.8) {
         const bs = utils.findBounceShot(me, enemies, map, {
-          maxBounces: Math.min(3, bounceCap),
+          maxBounces: Math.min(4, bounceCap),
+          maxDist: laserMaxRange,
           avoidSelfHit: true,
         });
         if (bs) {
@@ -752,7 +889,7 @@ const V2_REFERENCE_STRATEGY_CODE = `function onTick(state, memory, utils) {
       if (fwdWall < 18) return false;
       const tr = utils.traceRayBounces(me, shot.angle, map, {
         maxBounces: rules.laserBounces || 4,
-        maxDist: Math.max(1600, (map.width + map.height) * 1.45),
+        maxDist: laserMaxRange,
       });
       for (let s = 1; s < tr.segments.length; s++) {
         const seg = tr.segments[s];
@@ -807,9 +944,14 @@ const V2_REFERENCE_STRATEGY_CODE = `function onTick(state, memory, utils) {
     return true;
   }
 
+  const myTurretAngle = Number.isFinite(me.turretAngle) ? me.turretAngle : me.angle;
+  let desiredAimAngle = chosenEnemy ? Math.atan2(chosenEnemy.y - me.y, chosenEnemy.x - me.x) : null;
+  let readyToShoot = false;
+
   if (chosenShot && isShotSafe(chosenShot)) {
-    const aimDiff = Math.abs(utils.angleDiff(me.angle, chosenShot.angle));
-    const tol = chosenShot.bounces === 0 ? (isScatter ? 0.13 : 0.09) : 0.065;
+    desiredAimAngle = chosenShot.angle;
+    const aimDiff = Math.abs(utils.angleDiff(myTurretAngle, chosenShot.angle));
+    const tol = chosenShot.bounces === 0 ? (isScatter ? 0.13 : 0.085) : 0.065;
     const targetDist = chosenEnemy ? utils.distance(me, chosenEnemy) : 999;
     const conserveLastShell = me.ammo <= 1 && chosenShot.bounces >= 2 && targetDist > 210;
 
@@ -821,22 +963,35 @@ const V2_REFERENCE_STRATEGY_CODE = `function onTick(state, memory, utils) {
           y1: chosenShot.path[i].y,
           x2: chosenShot.path[i + 1].x,
           y2: chosenShot.path[i + 1].y,
-          color: '#38bdf8',
+          color: '#265c8a',
         });
       }
     }
-    if (!conserveLastShell && aimDiff < tol) {
-      return finish(utils.turnToward(me, chosenShot.angle, { shoot: true, debugDraw }));
-    }
-    if (chosenShot.bounces === 0 || (aimDiff < 0.72 && targetDist < 300)) {
-      return finish(utils.turnToward(me, chosenShot.angle, { shoot: false, debugDraw }));
+    if (!conserveLastShell && me.fireCooldown === 0 && aimDiff < tol) {
+      readyToShoot = true;
     }
   }
 
-  // 5. Macro navigation: unstuck -> sudden death -> high-value crates -> flanking enemy.
+  // Avoid head-on bullet trades when an enemy has LOS and is aiming their turret directly at us.
+  if (chosenEnemy && utils.hasLineOfSight(me, chosenEnemy, map)) {
+    const enemyToMe = Math.atan2(me.y - chosenEnemy.y, me.x - chosenEnemy.x);
+    const enemyAim = Number.isFinite(chosenEnemy.turretAngle) ? chosenEnemy.turretAngle : chosenEnemy.angle;
+    const enemyLockedOn = Math.abs(utils.angleDiff(enemyAim, enemyToMe)) < 0.28;
+    const dEnemy = utils.distance(me, chosenEnemy);
+    if (enemyLockedOn && dEnemy < 260) {
+      const perpA = utils.normalizeAngle(enemyToMe + Math.PI * 0.5);
+      const perpB = utils.normalizeAngle(enemyToMe - Math.PI * 0.5);
+      const clearA = utils.wallDistance(me, perpA, map, 80);
+      const clearB = utils.wallDistance(me, perpB, map, 80);
+      const jukeAng = clearA >= clearB ? perpA : perpB;
+      return finish(utils.driveAndAim(me, jukeAng, desiredAimAngle, { shoot: readyToShoot, debugDraw }));
+    }
+  }
+
+  // 5. Macro navigation with continuous independent turret tracking & firing!
   if (memory.unstuckTicks > 0) {
     memory.unstuckTicks -= 1;
-    return finish(utils.moveTowardAngle(me, memory.unstuckAngle, { debugDraw }));
+    return finish(utils.driveAndAim(me, memory.unstuckAngle, desiredAimAngle, { shoot: readyToShoot, debugDraw }));
   }
 
   let goal = null;
@@ -867,11 +1022,14 @@ const V2_REFERENCE_STRATEGY_CODE = `function onTick(state, memory, utils) {
       let bonus = 0;
       if (p.kind === 'SHIELD' && !me.shield) bonus = 3.2;
       else if (p.kind === 'LASER' && !me.specialWeapon) bonus = 3.1;
+      else if (p.kind === 'BREACHER' && !me.specialWeapon) bonus = 3.0;
       else if (p.kind === 'OVERDRIVE') bonus = 2.9;
+      else if (p.kind === 'AMMO_BOX') bonus = me.ammo <= 2 ? 3.2 : 2.6;
+      else if (p.kind === 'SHOCKWAVE') bonus = 2.7;
+      else if (p.kind === 'CLOAK' && !me.cloakTicks) bonus = 2.6;
       else if (p.kind === 'HOMING' && !me.specialWeapon) bonus = 2.5;
       else if (p.kind === 'EMP') bonus = 2.4;
       else if (p.kind === 'SCATTER' && !me.specialWeapon) bonus = 2.2;
-      else if (p.kind === 'MINE') bonus = 0.8;
       const effectiveCost = steps - bonus;
       if (steps <= 6 && effectiveCost < bestCrateScore) {
         bestCrateScore = effectiveCost;
@@ -883,9 +1041,10 @@ const V2_REFERENCE_STRATEGY_CODE = `function onTick(state, memory, utils) {
 
   if (!goal && chosenEnemy) {
     const dEnemy = utils.distance(me, chosenEnemy);
-    if (dEnemy < 115 && utils.hasLineOfSight(me, chosenEnemy, map)) {
-      const strafeAng = Math.atan2(me.y - chosenEnemy.y, me.x - chosenEnemy.x);
-      return finish(utils.moveTowardAngle(me, strafeAng, { debugDraw }));
+    if (dEnemy < 185 && utils.hasLineOfSight(me, chosenEnemy, map)) {
+      const awayAng = Math.atan2(me.y - chosenEnemy.y, me.x - chosenEnemy.x);
+      const strafeAng = utils.normalizeAngle(awayAng + (dEnemy > 125 ? Math.PI * 0.35 : 0));
+      return finish(utils.driveAndAim(me, strafeAng, desiredAimAngle, { shoot: readyToShoot, debugDraw }));
     }
     goal = chosenEnemy;
   }
@@ -904,14 +1063,22 @@ const V2_REFERENCE_STRATEGY_CODE = `function onTick(state, memory, utils) {
       selfId: me.id,
       tps,
     });
-    debugDraw.push({ type: 'line', x1: me.x, y1: me.y, x2: wp.x, y2: wp.y, color: '#34d399' });
-    if (nextDangerous || mineHazardPenalty(stepCheck.x, stepCheck.y) > 0) {
-      return finish(utils.turnToward(me, wpAng, { shoot: false, debugDraw }));
+    debugDraw.push({ type: 'line', x1: me.x, y1: me.y, x2: wp.x, y2: wp.y, color: '#2f6f4e' });
+    if (nextDangerous || laserWarningPenalty(stepCheck.x, stepCheck.y) > 0) {
+      return finish(
+        desiredAimAngle !== null
+          ? utils.aimTurretToward(me, desiredAimAngle, { shoot: readyToShoot, debugDraw })
+          : utils.turnToward(me, wpAng, { shoot: false, debugDraw })
+      );
     }
-    return finish(utils.driveTowardPoint(me, wp, { debugDraw }));
+    return finish(utils.driveAndAim(me, wp, desiredAimAngle, { shoot: readyToShoot, debugDraw }));
   }
 
-  return finish({ throttle: 0, turn: 0.35, shoot: false, debugDraw });
+  if (desiredAimAngle !== null) {
+    return finish(utils.aimTurretToward(me, desiredAimAngle, { shoot: readyToShoot, debugDraw }));
+  }
+
+  return finish({ throttle: 0, turn: 0.35, turretTurn: 0.4, shoot: false, debugDraw });
 }`;
 
 /**
@@ -938,7 +1105,7 @@ export function buildAiPromptText(options = {}) {
   const tickBudgetMs =
     Number.isFinite(Number(rawOverride.tickBudgetMs)) && Number(rawOverride.tickBudgetMs) > 0
       ? Number(rawOverride.tickBudgetMs)
-      : 5;
+      : 10;
 
   const rulesLines = Object.entries(RULES_DOC).map(([key, meta]) => {
     const val = effectiveRules[key];
@@ -966,7 +1133,7 @@ export function buildAiPromptText(options = {}) {
     `你现在是一个「电子斗蛐蛐：几何反弹坦克」Bot API v${BOT_API_VERSION} 战车脚本工程师。请为我编写一段纯 JavaScript 决策代码，只定义一个入口函数：`,
     '',
     'function onTick(state, memory, utils) {',
-    '  // 返回 { throttle, turn, shoot, taunt?, debugDraw? }',
+    '  // 返回 { throttle, turn, turretTurn?, aimAngle?, shoot, taunt?, debugDraw? }',
     '}',
     '',
     '【一、严格运行沙盒规则】',
@@ -981,7 +1148,7 @@ export function buildAiPromptText(options = {}) {
     '【三、输入参数 state 完整字段】',
     ...stateLines,
     '',
-    '【四、内置几何与战术工具 utils（全部 25 个公开成员）】',
+    `【四、内置几何与战术工具 utils（全部 ${UTILS_SPEC.length} 个公开成员）】`,
     ...utilsLines,
     '',
     '【五、onTick 返回动作格式】',

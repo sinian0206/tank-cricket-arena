@@ -9,6 +9,8 @@ const DEFAULT_GEOMETRY_UTILS_PATH = path.resolve(__dirname, '../shared/geometry-
 const DEFAULT_SAFE_ACTION = Object.freeze({
   throttle: 0,
   turn: 0,
+  turretTurn: null,
+  aimAngle: null,
   shoot: false,
   taunt: '',
   debugDraw: [],
@@ -17,7 +19,7 @@ const DEFAULT_SAFE_ACTION = Object.freeze({
 function clampTickBudget(ms) {
   const num = Number(ms);
   if (!Number.isFinite(num)) {
-    return 5;
+    return 10;
   }
   return Math.max(2, Math.min(25, Math.round(num)));
 }
@@ -46,7 +48,7 @@ function clampTickBudget(ms) {
  * }} Sandbox controller.
  */
 export function createBotSandbox(options = {}) {
-  let tickBudgetMs = clampTickBudget(options.tickBudgetMs ?? 5);
+  let tickBudgetMs = clampTickBudget(options.tickBudgetMs ?? 10);
   const geometryUtilsPath = options.geometryUtilsPath || DEFAULT_GEOMETRY_UTILS_PATH;
 
   let worker = null;

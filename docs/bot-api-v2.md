@@ -2,7 +2,7 @@
 
 Status: frozen interface contract. All changes are **additive**: every v1 field, util, worker message and return shape stays backward compatible, so existing uploaded bots keep working.
 
-Principle: give bots **composable primitives** (physics constants, timed ballistics, intercept math, maze distance fields, threat queries), never a one-call autopilot, so strategies stay diverse. Never expose hidden info (enemy mines beyond the visibility radius, other bots' `memory` or code).
+Principle: give bots **composable primitives** (physics constants, timed ballistics, intercept math, maze distance fields, threat queries), never a one-call autopilot, so strategies stay diverse. Never expose hidden info (other bots' `memory` or code).
 
 ## 1. `state` v2 — owner `src/shared/simulation.js`
 ### 1.1 `state.rules` (frozen, built once per bout)
@@ -24,26 +24,40 @@ Principle: give bots **composable primitives** (physics constants, timed ballist
 | `maxBounces` | count | bounces before despawn |
 | `bulletLifetimeTicks` | tick | bullet lifetime |
 | `selfHitGraceTicks` | tick | own bullet cannot hit its shooter before this age |
-| `laserSpeedMultiplier` | × | LASER speed = `bulletSpeed × this` |
+| `laserSpeedMultiplier` | × | legacy compatibility constant (`2.1`) |
+| `laserBounces` | count | LASER max wall reflections (`4`) |
+| `laserChargeTicks` | tick | LASER locked telegraph charge duration (`15`) |
+| `laserCooldownTicks` | tick | LASER post-discharge cooldown (`30`) |
+| `laserMaxRange` | px | LASER max total path range (`null` = unlimited across all 4 bounces / 5 segments) |
+| `laserHitRadius` | px | LASER core beam hit radius (`2.0`) |
 | `scatterSpreadRad` | rad | angle between SCATTER pellets (real value from code) |
-| `mineArmTicks` | tick | mine arming delay |
-| `mineTriggerRadius` | px | mine trigger radius |
-| `mineVisibleRadius` | px | enemy mines visible only within this distance |
+| `overdriveTicks` | tick | OVERDRIVE buff duration (`300`) |
+| `overdriveSpeedMultiplier` | × | OVERDRIVE forward/reverse speed multiplier (`1.45`) |
+| `empRadius` | px | EMP pulse shockwave radius (`165`) |
+| `homingTurnRate` | rad/s | HOMING missile steering rate (`2.35`) |
+| `ammoBoostTicks` | tick | AMMO_BOX rapid-reload duration (`300`, halves fire/laser cooldown) |
+| `cloakTicks` | tick | CLOAK optical stealth duration (`270`, broken immediately on fire) |
+| `cloakRevealRadius` | px | distance within which cloaked enemy tanks become visible (`115`) |
+| `shockwaveRadius` | px | SHOCKWAVE kinetic parry & knockback radius (`155`) |
+| `breacherSpeed` | px/s | BREACHER heavy high-explosive shell speed (`440`) |
+| `breacherBlastRadius` | px | BREACHER detonation lethal AoE splash radius (`46`, shields absorb) |
 | `warmupTicks` | tick | no-fire warmup |
 | `totalTicks` | tick | bout length incl. warmup |
 | `suddenDeathStartTick` | tick | safe zone starts shrinking (`totalTicks + 1` if disabled) |
 | `mazeScale` | – | `compact`/`standard`/`spacious`/`colossal` |
 
 ### 1.2 Entity additions
-- `state.me.cell` – `{ col, row }`; `state.me.bulletsInFlight` – number.
-- `state.enemies[i].cell` – `{ col, row }`; `state.enemies[i].bulletsInFlight` – number.
+- `state.me.cell` – `{ col, row }`; `state.me.bulletsInFlight` – number; `state.me.laserChargeTicks` – number; `state.me.overdriveTicks` – number; `state.me.cloakTicks` – number; `state.me.ammoBoostTicks` – number; `state.me.team` – faction ID or `null`.
+- `state.enemies[i].cell` – `{ col, row }`; `state.enemies[i].bulletsInFlight` – number; `state.enemies[i].laserChargeTicks` – number; `state.enemies[i].overdriveTicks` – number; `state.enemies[i].cloakTicks` – number; `state.enemies[i].ammoBoostTicks` – number; `state.enemies[i].team` – faction ID or `null` (cloaked enemies beyond `cloakRevealRadius` are omitted).
+- `state.allies` – array of alive same-team teammates (empty in non-team modes).
 - `state.bullets[i].isMine` (`ownerId === me.id`); `state.bullets[i].canHitOwner` (`ageTicks >= selfHitGraceTicks`).
+- `state.laserWarnings` – active locked 4-bounce unlimited-range laser telegraph lines.
 - `state.aliveCount` – tanks alive including me.
 - `state.recentEvents` – up to 16 public events since this bot's previous decision: `{ type, tick, ...publicFields }`.
-  - Types: `kill`, `self_kill`, `shot_fired`, `powerup_collected`, `mine_armed` (own mines only), `shield_break`, `sudden_death`.
+  - Types: `kill`, `self_kill`, `shot_fired`, `laser_charge`, `powerup_collected`, `shield_break`, `emp_pulse`, `ammo_refill`, `cloak_engage`, `shockwave_pulse`, `breacher_blast`, `sudden_death`.
 
 ### 1.3 Result telemetry (`getResult().statsByBot[botId]`, added fields)
-- `deathCause`: `null` or `{ cause: 'bullet'|'mine'|'sudden_death', killerId, killerName, selfKill, bounces, weapon, tick }`.
+- `deathCause`: `null` or `{ cause: 'bullet'|'sudden_death', killerId, killerName, selfKill, bounces, weapon, tick }`.
 - `wallStuckTicks`: ticks where `|throttle| > 0.3` but displacement < 15 % of expected.
 - `distanceTraveled` (px).
 - `shotsExpired`: own bullets despawned without hitting a tank.
@@ -76,7 +90,7 @@ All v1 utils are unchanged. New members:
 Per-call target: < 0.3 ms on a `colossal` map with warm cache.
 
 ## 3. Runtime hooks — owners `src/server/sandbox-worker-thread.js`, `src/server/bot-sandbox.js`, `src/web/public/local-sandbox-worker.js`
-- Hosts call `utils.__beginTick(tickBudgetMs)` right before each `onTick`. The server VM does this inside the bootstrap with a plain number; the browser worker uses 5 ms.
+- Hosts call `utils.__beginTick(tickBudgetMs)` right before each `onTick`. The server VM does this inside the bootstrap with a plain number (default 10 ms); the browser worker uses 10 ms.
 - `local-sandbox-worker.js` telemetry:
   - Collect per bot `{ decisions, totalDecisionMs, maxDecisionMs, overBudgetCount, errors, firstError }`.
   - Attach `botTelemetry` (by bot id), `rules` and `result` (`sim.getResult()`) to the final `frame` where `finished === true`.
@@ -88,7 +102,7 @@ Per-call target: < 0.3 ms on a `colossal` map with warm cache.
 
 ## 4. Benchmark — owners `src/shared/bot-benchmark.js`, `scripts/bench-bot.js`
 ```js
-export function runBotBenchmark({ candidate, opponents /* default BUILTIN_BOTS */, compile /* (code, botId) => (state, memory, utils) => action */, seeds = 8 /* count or number[] */, mazeScale = 'standard', config = {}, tickBudgetMs = 5, onProgress = null }) → { summary, rounds }
+export function runBotBenchmark({ candidate, opponents /* default BUILTIN_BOTS */, compile /* (code, botId) => (state, memory, utils) => action */, seeds = 8 /* count or number[] */, mazeScale = 'standard', config = {}, tickBudgetMs = 10, onProgress = null }) → { summary, rounds }
 ```
 - One free-for-all bout per seed (deterministic).
 - `rounds[i] = { seed, winnerId, placement, durationTicks, candidateStats, deathCause }`.
@@ -112,7 +126,6 @@ Insight codes (Chinese message; each suggestion names a concrete v2 util):
 | `SELF_KILL` | → `simulateBullet`/`avoidSelfHit` |
 | `DIED_TO_RICOCHET` | → `threatAt` with a longer horizon |
 | `DIED_TO_DIRECT_SHOT` | – |
-| `DIED_TO_MINE` | – |
 | `DIED_IN_SUDDEN_DEATH` | → `findPath` to the safe-zone center |
 | `WALL_STUCK` | > 3 s → `findPath`/`wallDistance` |
 | `LOW_ACCURACY` | < 15 % with ≥ 5 shots → `leadShot` |

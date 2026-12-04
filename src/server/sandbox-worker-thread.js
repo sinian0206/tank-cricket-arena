@@ -58,7 +58,7 @@ const BOOTSTRAP_SCRIPT_SOURCE = `
     enumerable: false,
   });
   Object.defineProperty(_global, '__inTickBudgetMs', {
-    value: 5,
+    value: 10,
     writable: true,
     configurable: false,
     enumerable: false,
@@ -91,10 +91,10 @@ const BOOTSTRAP_SCRIPT_SOURCE = `
       const stateJson = typeof _global.__inStateJson === 'string' ? _global.__inStateJson : '{}';
       const memoryJson = typeof _global.__inMemoryJson === 'string' ? _global.__inMemoryJson : '{}';
       const rawBudget = _global.__inTickBudgetMs;
-      const _tickBudgetMs = typeof rawBudget === 'number' && _isFinite(rawBudget) ? rawBudget : 5;
+      const _tickBudgetMs = typeof rawBudget === 'number' && _isFinite(rawBudget) ? rawBudget : 10;
       _global.__inStateJson = '';
       _global.__inMemoryJson = '';
-      _global.__inTickBudgetMs = 5;
+      _global.__inTickBudgetMs = 10;
 
       if (typeof _global.onTick !== 'function') {
         throw new Error('Bot must define function onTick(state, memory, utils)');
@@ -182,12 +182,39 @@ function clamp(val, min, max) {
   return Math.max(min, Math.min(max, val));
 }
 
+function normalizeAngle(rad) {
+  let a = Number(rad);
+  if (!Number.isFinite(a)) {
+    return 0;
+  }
+  while (a > Math.PI) a -= Math.PI * 2;
+  while (a <= -Math.PI) a += Math.PI * 2;
+  return a;
+}
+
 function sanitizeAction(raw) {
   if (!raw || typeof raw !== 'object') {
-    return { throttle: 0, turn: 0, shoot: false, taunt: '', debugDraw: [] };
+    return {
+      throttle: 0,
+      turn: 0,
+      turretTurn: null,
+      aimAngle: null,
+      shoot: false,
+      taunt: '',
+      debugDraw: [],
+    };
   }
   const throttle = Number.isFinite(Number(raw.throttle)) ? clamp(Number(raw.throttle), -1, 1) : 0;
   const turn = Number.isFinite(Number(raw.turn)) ? clamp(Number(raw.turn), -1, 1) : 0;
+  const turretTurn =
+    raw.turretTurn !== undefined && raw.turretTurn !== null && Number.isFinite(Number(raw.turretTurn))
+      ? clamp(Number(raw.turretTurn), -1, 1)
+      : null;
+  const rawAim = raw.aimAngle !== undefined ? raw.aimAngle : raw.turretAngle;
+  const aimAngle =
+    rawAim !== undefined && rawAim !== null && Number.isFinite(Number(rawAim))
+      ? normalizeAngle(Number(rawAim))
+      : null;
   const shoot = Boolean(raw.shoot);
   const taunt = typeof raw.taunt === 'string' ? raw.taunt.slice(0, 14) : '';
   const debugDraw = [];
@@ -210,7 +237,7 @@ function sanitizeAction(raw) {
           y1: item.y1,
           x2: item.x2,
           y2: item.y2,
-          color: typeof item.color === 'string' ? item.color.slice(0, 24) : '#38bdf8',
+          color: typeof item.color === 'string' ? item.color.slice(0, 24) : '#265c8a',
         });
       } else if (
         item.type === 'circle' &&
@@ -224,12 +251,12 @@ function sanitizeAction(raw) {
           x: item.x,
           y: item.y,
           r: Math.min(item.r, 400),
-          color: typeof item.color === 'string' ? item.color.slice(0, 24) : '#facc15',
+          color: typeof item.color === 'string' ? item.color.slice(0, 24) : '#b87314',
         });
       }
     }
   }
-  return { throttle, turn, shoot, taunt, debugDraw };
+  return { throttle, turn, turretTurn, aimAngle, shoot, taunt, debugDraw };
 }
 
 function buildIsolatedBotEntry(botId, code, compileTimeoutMs) {
@@ -276,7 +303,7 @@ function executeEntryTick(entry, stateJson, tickBudgetMs) {
   const startNs = process.hrtime.bigint();
   entry.context.__inStateJson = stateJson;
   entry.context.__inMemoryJson = entry.memoryJson;
-  entry.context.__inTickBudgetMs = Number.isFinite(Number(tickBudgetMs)) ? Number(tickBudgetMs) : 5;
+  entry.context.__inTickBudgetMs = Number.isFinite(Number(tickBudgetMs)) ? Number(tickBudgetMs) : 10;
 
   try {
     const packed = tickInvocationScript.runInContext(entry.context, { timeout: tickBudgetMs });
@@ -303,6 +330,8 @@ function executeEntryTick(entry, stateJson, tickBudgetMs) {
       durationMs,
       throttle: action.throttle,
       turn: action.turn,
+      turretTurn: action.turretTurn,
+      aimAngle: action.aimAngle,
       shoot: action.shoot,
       taunt: action.taunt,
       debugDraw: action.debugDraw,
@@ -329,6 +358,8 @@ function executeEntryTick(entry, stateJson, tickBudgetMs) {
       durationMs,
       throttle: safeAction.throttle,
       turn: safeAction.turn,
+      turretTurn: safeAction.turretTurn,
+      aimAngle: safeAction.aimAngle,
       shoot: safeAction.shoot,
       taunt: safeAction.taunt,
       debugDraw: safeAction.debugDraw,
@@ -424,6 +455,7 @@ function buildMockValidationStates() {
     tankSpeed: 135,
     reverseSpeed: 95,
     turnSpeed: 3.8,
+    turretTurnSpeed: 5.4,
     maxAmmo: 5,
     fireCooldownTicks: 16,
     bulletSpeed: 235,
@@ -432,10 +464,22 @@ function buildMockValidationStates() {
     bulletLifetimeTicks: 600,
     selfHitGraceTicks: 8,
     laserSpeedMultiplier: 2.1,
+    laserBounces: 4,
+    laserChargeTicks: 15,
+    laserCooldownTicks: 30,
+    laserMaxRange: null,
+    laserHitRadius: 2,
     scatterSpreadRad: 0.18,
-    mineArmTicks: 45,
-    mineTriggerRadius: 26,
-    mineVisibleRadius: 95,
+    overdriveTicks: 300,
+    overdriveSpeedMultiplier: 1.45,
+    empRadius: 165,
+    homingTurnRate: 2.35,
+    ammoBoostTicks: 300,
+    cloakTicks: 270,
+    cloakRevealRadius: 115,
+    shockwaveRadius: 155,
+    breacherSpeed: 440,
+    breacherBlastRadius: 46,
     warmupTicks: 72,
     totalTicks: 4500,
     suddenDeathStartTick: 3420,
@@ -457,6 +501,8 @@ function buildMockValidationStates() {
       vx: 0,
       vy: 0,
       angle: 0,
+      turretAngle: 0,
+      turretRelativeAngle: 0,
       radius: 13,
       alive: true,
       ammo: 5,
@@ -464,6 +510,11 @@ function buildMockValidationStates() {
       fireCooldown: 0,
       shield: false,
       specialWeapon: null,
+      laserChargeTicks: 0,
+      overdriveTicks: 0,
+      cloakTicks: 0,
+      ammoBoostTicks: 0,
+      team: null,
       color: '#22c55e',
       accentColor: '#bef264',
       cell: { col: 0, row: 0 },
@@ -478,18 +529,26 @@ function buildMockValidationStates() {
         vx: 0,
         vy: 0,
         angle: Math.PI,
+        turretAngle: Math.PI,
+        turretRelativeAngle: 0,
         radius: 13,
         alive: true,
         shield: false,
         specialWeapon: null,
+        laserChargeTicks: 0,
+        overdriveTicks: 0,
+        cloakTicks: 0,
+        ammoBoostTicks: 0,
+        team: null,
         color: '#ef4444',
         cell: { col: 2, row: 2 },
         bulletsInFlight: 0,
       },
     ],
+    allies: [],
     bullets: [],
     powerups: [{ id: 'p-1', kind: 'SHIELD', x: 120, y: 120 }],
-    mines: [],
+    laserWarnings: [],
     map,
   };
 
@@ -533,16 +592,12 @@ const MOCK_STATES_JSON = buildMockValidationStates();
 
 function handleRequest(msg) {
   const { reqId, op } = msg;
-  const tickBudgetMs = clamp(Number(msg.tickBudgetMs) || 5, 2, 25);
+  const tickBudgetMs = clamp(Number(msg.tickBudgetMs) || 10, 2, 25);
 
   if (op === 'validate') {
     const code = typeof msg.code === 'string' ? msg.code : '';
     if (!code.trim()) {
       parentPort.postMessage({ reqId, ok: false, error: 'Bot 代码不能为空' });
-      return;
-    }
-    if (code.length > 200000) {
-      parentPort.postMessage({ reqId, ok: false, error: 'Bot 代码体积超过 200KB 上限' });
       return;
     }
     try {

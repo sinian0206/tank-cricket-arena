@@ -1,7 +1,22 @@
 import crypto from 'node:crypto';
 import { BUILTIN_BOTS } from '../shared/builtin-bots.js';
-import { FACTIONS, getFactionMeta, normalizeFactionId, VALID_FACTION_IDS } from '../shared/factions.js';
-import { VALID_MAP_STYLES, VALID_MAP_THEMES } from '../shared/maze.js';
+import {
+  FACTIONS,
+  getFactionMeta,
+  normalizeChassisStyle,
+  normalizeTreadStyle,
+  normalizeOptionalHexColor,
+  normalizeFactionId,
+  VALID_FACTION_IDS,
+  normalizeTankNameKey,
+  formatBotShortId,
+  computeTankContentSignature,
+} from '../shared/factions.js';
+import {
+  resolveMapStyle,
+  VALID_MAP_STYLES,
+  VALID_MAP_THEMES,
+} from '../shared/maze.js';
 import { DEFAULT_SIM_CONFIG, createBoutSimulation } from '../shared/simulation.js';
 
 const VALID_MODES = new Set([
@@ -75,6 +90,11 @@ function toBotChip(bot) {
     id: bot.id,
     name: bot.name,
     color: bot.color,
+    chassisStyle: bot.chassisStyle || 'auto',
+    treadStyle: bot.treadStyle || 'auto',
+    barrelColor: bot.barrelColor || '',
+    bulletColor: bot.bulletColor || '',
+    treadColor: bot.treadColor || '',
     team: bot.team || null,
   };
 }
@@ -85,6 +105,11 @@ function toMatchSlot(bot) {
     name: bot.name,
     color: bot.color,
     accentColor: bot.accentColor,
+    chassisStyle: bot.chassisStyle || 'auto',
+    treadStyle: bot.treadStyle || 'auto',
+    barrelColor: bot.barrelColor || '',
+    bulletColor: bot.bulletColor || '',
+    treadColor: bot.treadColor || '',
   };
 }
 
@@ -97,9 +122,6 @@ function formatDeathCauseLabel(deathCause) {
   }
   if (deathCause.cause === 'sudden_death') {
     return '毒圈淘汰';
-  }
-  if (deathCause.cause === 'mine') {
-    return deathCause.killerName ? `触雷 (${deathCause.killerName})` : '触雷淘汰';
   }
   if (deathCause.killerName) {
     return `被 ${deathCause.killerName} 击毁`;
@@ -533,6 +555,7 @@ function countPlayableBracketMatches(bracket) {
  */
 export function createArenaRoom(options) {
   const sandbox = options.sandbox;
+  const store = options.store || null;
   const getLanInfo = options.getLanInfo || (() => ({ primaryUrl: 'http://127.0.0.1:3000', arenaUrl: 'http://127.0.0.1:3000/arena', allUrls: ['http://127.0.0.1:3000'], port: 3000 }));
   const broadcast = options.broadcast || (() => {});
 
@@ -567,19 +590,27 @@ export function createArenaRoom(options) {
   let lastResult = null;
   let lastWagerSettlement = null;
 
+  const rawInitialStyle =
+    typeof options.mapStyle === 'string' ? options.mapStyle.trim().toLowerCase() : '';
+  const initialMapStyle = VALID_MAP_STYLES.has(rawInitialStyle)
+    ? rawInitialStyle === 'random'
+      ? 'random'
+      : resolveMapStyle(rawInitialStyle)
+    : 'classic';
+
   const settings = {
     mode: VALID_MODES.has(options.mode) ? options.mode : 'free_for_all',
     mazeScale: VALID_MAZE_SCALES.has(options.mazeScale) ? options.mazeScale : 'standard',
-    mapStyle: VALID_MAP_STYLES.has(options.mapStyle) ? options.mapStyle : 'classic',
+    mapStyle: initialMapStyle,
     mapTheme: VALID_MAP_THEMES.has(options.mapTheme) ? options.mapTheme : 'auto',
     roundSeconds: clampInt(options.roundSeconds ?? DEFAULT_SIM_CONFIG.roundSeconds ?? 75, 1, 300, 75),
     totalRounds: clampInt(options.totalRounds ?? 5, 1, 25, 5),
-    bettingSeconds: clampInt(options.bettingSeconds ?? 8, 0, 60, 8),
+    bettingSeconds: clampInt(options.bettingSeconds ?? 0, 0, 60, 0),
     maxBotsPerBout: clampInt(options.maxBotsPerBout ?? 10, 2, 24, 10),
     maxAmmo: clampInt(options.maxAmmo ?? DEFAULT_SIM_CONFIG.maxAmmo ?? 5, 1, 12, 5),
     maxBounces: clampInt(options.maxBounces ?? DEFAULT_SIM_CONFIG.maxBounces ?? 6, 0, 12, 6),
     tankSpeed: clampInt(options.tankSpeed ?? DEFAULT_SIM_CONFIG.tankSpeed ?? 135, 40, 300, 135),
-    tickBudgetMs: clampInt(options.tickBudgetMs ?? 5, 2, 25, 5),
+    tickBudgetMs: clampInt(options.tickBudgetMs ?? 10, 2, 25, 10),
     randomMutators: Boolean(options.randomMutators ?? false),
   };
 
@@ -588,6 +619,103 @@ export function createArenaRoom(options) {
   }
 
   const bots = new Map();
+
+  function persistBotsSnapshot() {
+    if (store && typeof store.saveDeployedBots === 'function') {
+      store.saveDeployedBots(bots.values());
+    }
+  }
+
+  function persistSettingsSnapshot() {
+    if (store && typeof store.saveSettings === 'function') {
+      store.saveSettings(settings);
+    }
+  }
+
+  // Hydrate persisted room settings if available and not explicitly overridden by options.
+  const storedSettings = store && typeof store.getInitialSettings === 'function' ? store.getInitialSettings() : null;
+  if (storedSettings) {
+    if (options.mode === undefined && VALID_MODES.has(storedSettings.mode)) {
+      settings.mode = storedSettings.mode;
+    }
+    if (options.mazeScale === undefined && VALID_MAZE_SCALES.has(storedSettings.mazeScale)) {
+      settings.mazeScale = storedSettings.mazeScale;
+    }
+    if (options.mapStyle === undefined && VALID_MAP_STYLES.has(storedSettings.mapStyle)) {
+      settings.mapStyle =
+        storedSettings.mapStyle === 'random' ? 'random' : resolveMapStyle(storedSettings.mapStyle);
+    }
+    if (options.mapTheme === undefined && VALID_MAP_THEMES.has(storedSettings.mapTheme)) {
+      settings.mapTheme = storedSettings.mapTheme;
+    }
+    if (options.roundSeconds === undefined && Number.isFinite(Number(storedSettings.roundSeconds))) {
+      settings.roundSeconds = clampInt(storedSettings.roundSeconds, 15, 300, settings.roundSeconds);
+    }
+    if (options.totalRounds === undefined && Number.isFinite(Number(storedSettings.totalRounds))) {
+      settings.totalRounds = clampInt(storedSettings.totalRounds, 1, 25, settings.totalRounds);
+    }
+    if (options.bettingSeconds === undefined && Number.isFinite(Number(storedSettings.bettingSeconds))) {
+      settings.bettingSeconds = clampInt(storedSettings.bettingSeconds, 0, 60, settings.bettingSeconds);
+    }
+    if (options.maxBotsPerBout === undefined && Number.isFinite(Number(storedSettings.maxBotsPerBout))) {
+      settings.maxBotsPerBout = clampInt(storedSettings.maxBotsPerBout, 2, 24, settings.maxBotsPerBout);
+    }
+    if (options.maxAmmo === undefined && Number.isFinite(Number(storedSettings.maxAmmo))) {
+      settings.maxAmmo = clampInt(storedSettings.maxAmmo, 1, 12, settings.maxAmmo);
+    }
+    if (options.maxBounces === undefined && Number.isFinite(Number(storedSettings.maxBounces))) {
+      settings.maxBounces = clampInt(storedSettings.maxBounces, 0, 12, settings.maxBounces);
+    }
+    if (options.tankSpeed === undefined && Number.isFinite(Number(storedSettings.tankSpeed))) {
+      settings.tankSpeed = clampInt(storedSettings.tankSpeed, 40, 300, settings.tankSpeed);
+    }
+    if (options.tickBudgetMs === undefined && Number.isFinite(Number(storedSettings.tickBudgetMs))) {
+      settings.tickBudgetMs = clampInt(storedSettings.tickBudgetMs, 2, 25, settings.tickBudgetMs);
+      if (sandbox && typeof sandbox.setTickBudgetMs === 'function') {
+        sandbox.setTickBudgetMs(settings.tickBudgetMs);
+      }
+    }
+    if (options.randomMutators === undefined && typeof storedSettings.randomMutators === 'boolean') {
+      settings.randomMutators = storedSettings.randomMutators;
+    }
+  }
+
+  // Hydrate persisted player bots from host disk so server restarts & LAN IP changes preserve all tanks.
+  const initialPersistedBots =
+    store && typeof store.getInitialDeployedBots === 'function' ? store.getInitialDeployedBots() : [];
+  for (const savedBot of initialPersistedBots) {
+    if (!savedBot || !savedBot.id || bots.has(savedBot.id)) continue;
+    bots.set(savedBot.id, {
+      id: savedBot.id,
+      slotId: savedBot.slotId || null,
+      accountId: savedBot.accountId || null,
+      ownerUsername: savedBot.ownerUsername || null,
+      name: savedBot.name,
+      author: savedBot.author || '匿名车手',
+      color: normalizeColor(savedBot.color, '#c93424'),
+      accentColor: normalizeColor(savedBot.accentColor, '#f2d3a8'),
+      chassisStyle: normalizeChassisStyle(savedBot.chassisStyle),
+      treadStyle: normalizeTreadStyle(savedBot.treadStyle),
+      barrelColor: normalizeOptionalHexColor(savedBot.barrelColor),
+      bulletColor: normalizeOptionalHexColor(savedBot.bulletColor),
+      treadColor: normalizeOptionalHexColor(savedBot.treadColor),
+      introTaunt: String(savedBot.introTaunt || '').slice(0, 14),
+      killTaunt: String(savedBot.killTaunt || '').slice(0, 14),
+      code: savedBot.code,
+      pendingCode: null,
+      pendingMeta: null,
+      hasPendingCode: false,
+      isBuiltin: false,
+      enabled: savedBot.enabled !== false,
+      team: normalizeFactionId(savedBot.team),
+      editToken: savedBot.editToken || crypto.randomBytes(16).toString('hex'),
+      strikes: 0,
+      overheated: false,
+      avgTickMs: 0,
+      stats: emptyStats(),
+    });
+  }
+
   // Built-in teaching-assistant bots are removed from the default LAN arena room
   // (opt-in only via `seedBuiltins: true` for legacy test fixtures).
   if (options.seedBuiltins === true) {
@@ -598,6 +726,11 @@ export function createArenaRoom(options) {
         author: builtin.author || '官方陪练',
         color: normalizeColor(builtin.color, '#38bdf8'),
         accentColor: normalizeColor(builtin.accentColor, '#e0f2fe'),
+        chassisStyle: normalizeChassisStyle(builtin.chassisStyle),
+        treadStyle: normalizeTreadStyle(builtin.treadStyle),
+        barrelColor: normalizeOptionalHexColor(builtin.barrelColor),
+        bulletColor: normalizeOptionalHexColor(builtin.bulletColor),
+        treadColor: normalizeOptionalHexColor(builtin.treadColor),
         introTaunt: String(builtin.introTaunt || '').slice(0, 14),
         killTaunt: String(builtin.killTaunt || '').slice(0, 14),
         description: builtin.description || '',
@@ -649,10 +782,18 @@ export function createArenaRoom(options) {
   function toPublicBot(bot) {
     return {
       id: bot.id,
+      slotId: bot.slotId || null,
+      accountId: bot.accountId || null,
+      ownerUsername: bot.ownerUsername || null,
       name: bot.name,
       author: bot.author,
       color: bot.color,
       accentColor: bot.accentColor,
+      chassisStyle: bot.chassisStyle || 'auto',
+      treadStyle: bot.treadStyle || 'auto',
+      barrelColor: bot.barrelColor || '',
+      bulletColor: bot.bulletColor || '',
+      treadColor: bot.treadColor || '',
       introTaunt: bot.introTaunt,
       killTaunt: bot.killTaunt,
       isBuiltin: bot.isBuiltin,
@@ -977,14 +1118,31 @@ export function createArenaRoom(options) {
   }
 
   function applyPendingHotSwaps() {
+    let anyCommitted = false;
     for (const bot of bots.values()) {
       if (bot.hasPendingCode && typeof bot.pendingCode === 'string') {
+        anyCommitted = true;
         bot.code = bot.pendingCode;
         if (bot.pendingMeta) {
           bot.name = bot.pendingMeta.name;
           bot.author = bot.pendingMeta.author;
           bot.color = bot.pendingMeta.color;
           bot.accentColor = bot.pendingMeta.accentColor;
+          if (bot.pendingMeta.chassisStyle !== undefined) {
+            bot.chassisStyle = bot.pendingMeta.chassisStyle;
+          }
+          if (bot.pendingMeta.treadStyle !== undefined) {
+            bot.treadStyle = bot.pendingMeta.treadStyle;
+          }
+          if (bot.pendingMeta.barrelColor !== undefined) {
+            bot.barrelColor = bot.pendingMeta.barrelColor;
+          }
+          if (bot.pendingMeta.bulletColor !== undefined) {
+            bot.bulletColor = bot.pendingMeta.bulletColor;
+          }
+          if (bot.pendingMeta.treadColor !== undefined) {
+            bot.treadColor = bot.pendingMeta.treadColor;
+          }
           bot.introTaunt = bot.pendingMeta.introTaunt;
           bot.killTaunt = bot.pendingMeta.killTaunt;
         }
@@ -992,6 +1150,9 @@ export function createArenaRoom(options) {
         bot.pendingMeta = null;
         bot.hasPendingCode = false;
       }
+    }
+    if (anyCommitted) {
+      persistBotsSnapshot();
     }
   }
 
@@ -1389,6 +1550,11 @@ export function createArenaRoom(options) {
       author: b.author,
       color: b.color,
       accentColor: b.accentColor,
+      chassisStyle: b.chassisStyle || 'auto',
+      treadStyle: b.treadStyle || 'auto',
+      barrelColor: b.barrelColor || '',
+      bulletColor: b.bulletColor || '',
+      treadColor: b.treadColor || '',
       introTaunt: b.introTaunt,
       killTaunt: b.killTaunt,
       isBuiltin: b.isBuiltin,
@@ -1492,6 +1658,8 @@ export function createArenaRoom(options) {
         const action = res.action || {
           throttle: res.throttle ?? 0,
           turn: res.turn ?? 0,
+          turretTurn: res.turretTurn ?? null,
+          aimAngle: res.aimAngle ?? null,
           shoot: Boolean(res.shoot),
           taunt: res.taunt ?? '',
           debugDraw: res.debugDraw ?? [],
@@ -2140,13 +2308,26 @@ export function createArenaRoom(options) {
     if (!bot) {
       return { status: 404, body: { ok: false, error: '未找到指定坦克' } };
     }
-    if (!bot.isBuiltin && payload.editToken !== undefined && payload.editToken !== bot.editToken) {
+    const callerAccount =
+      store && payload.accountId
+        ? store.resolveAccountAuth(payload.accountId, payload.sessionToken)
+        : null;
+    const ownerAccountMatches = Boolean(
+      callerAccount?.verified && bot.accountId && callerAccount.accountId === bot.accountId
+    );
+    if (
+      !bot.isBuiltin &&
+      !ownerAccountMatches &&
+      payload.editToken !== undefined &&
+      payload.editToken !== bot.editToken
+    ) {
       return {
         status: 403,
         body: { ok: false, error: 'editToken 不匹配，无权切换该坦克出战状态' },
       };
     }
     bot.enabled = typeof payload.enabled === 'boolean' ? payload.enabled : !bot.enabled;
+    persistBotsSnapshot();
     broadcastRoomState();
     return { status: 200, body: { ok: true, bot: toPublicBot(bot), room: getRoomState() } };
   }
@@ -2168,6 +2349,10 @@ export function createArenaRoom(options) {
 
     async upsertBot(payload = {}) {
       const requestedId = payload.id || payload.botId;
+      const requestedSlotId =
+        typeof payload.slotId === 'string' && payload.slotId.trim()
+          ? payload.slotId.trim().slice(0, 64)
+          : null;
       const code = typeof payload.code === 'string' ? payload.code : '';
       const rawName = typeof payload.name === 'string' ? payload.name.trim() : '';
 
@@ -2179,6 +2364,26 @@ export function createArenaRoom(options) {
         author: (typeof payload.author === 'string' ? payload.author.trim() : '') || '匿名车手',
         color: normalizeColor(payload.color, '#22c55e'),
         accentColor: normalizeColor(payload.accentColor, '#bef264'),
+        chassisStyle:
+          payload.chassisStyle !== undefined
+            ? normalizeChassisStyle(payload.chassisStyle)
+            : undefined,
+        treadStyle:
+          payload.treadStyle !== undefined
+            ? normalizeTreadStyle(payload.treadStyle)
+            : undefined,
+        barrelColor:
+          payload.barrelColor !== undefined
+            ? normalizeOptionalHexColor(payload.barrelColor)
+            : undefined,
+        bulletColor:
+          payload.bulletColor !== undefined
+            ? normalizeOptionalHexColor(payload.bulletColor)
+            : undefined,
+        treadColor:
+          payload.treadColor !== undefined
+            ? normalizeOptionalHexColor(payload.treadColor)
+            : undefined,
         introTaunt: (typeof payload.introTaunt === 'string' ? payload.introTaunt.trim() : '').slice(0, 14),
         killTaunt: (typeof payload.killTaunt === 'string' ? payload.killTaunt.trim() : '').slice(0, 14),
       };
@@ -2205,8 +2410,18 @@ export function createArenaRoom(options) {
         return { status: 400, body: { ok: false, error: `不支持的阵营标识: ${payload.team}` } };
       }
 
+      const callerAccount =
+        store && payload.accountId
+          ? store.resolveAccountAuth(payload.accountId, payload.sessionToken)
+          : null;
+      const verifiedAccountId = callerAccount?.verified ? callerAccount.accountId : null;
+      const verifiedOwnerName = callerAccount?.verified ? callerAccount.username : null;
+
+      // Resolve target existing bot either by explicit botId or by owning account's slotId
+      // so a client with a lost/stale remoteBotId updates its original tank instead of spawning a twin.
+      let existing = null;
       if (requestedId) {
-        const existing = bots.get(requestedId);
+        existing = bots.get(requestedId);
         if (!existing) {
           return {
             status: 404,
@@ -2219,21 +2434,90 @@ export function createArenaRoom(options) {
             body: { ok: false, error: '内置陪练坦克不可覆盖修改' },
           };
         }
-        if (!payload.editToken || payload.editToken !== existing.editToken) {
+        const tokenMatches = Boolean(payload.editToken && payload.editToken === existing.editToken);
+        const ownerAccountMatches = Boolean(
+          verifiedAccountId && existing.accountId && verifiedAccountId === existing.accountId
+        );
+        if (!tokenMatches && !ownerAccountMatches) {
           return {
             status: 403,
             body: { ok: false, error: 'editToken 不匹配，无权覆盖该坦克脚本' },
           };
         }
+      } else if (requestedSlotId && verifiedAccountId) {
+        for (const candidate of bots.values()) {
+          if (
+            !candidate.isBuiltin &&
+            candidate.accountId === verifiedAccountId &&
+            candidate.slotId === requestedSlotId
+          ) {
+            existing = candidate;
+            break;
+          }
+        }
+      }
 
+      // Strictly forbid duplicate tank names across the arena (case-insensitive, trimmed).
+      const targetNameKey = normalizeTankNameKey(cleanMeta.name);
+      let nameConflict = null;
+      for (const candidate of bots.values()) {
+        if (existing && candidate.id === existing.id) continue;
+        if (normalizeTankNameKey(candidate.name) === targetNameKey) {
+          nameConflict = candidate;
+          break;
+        }
+      }
+      if (nameConflict) {
+        const ownConflict = Boolean(
+          verifiedAccountId && nameConflict.accountId && nameConflict.accountId === verifiedAccountId
+        );
+        const shortTag = formatBotShortId(nameConflict.id);
+        const conflictMsg = ownConflict
+          ? `赛场中已存在你的同名坦克「${nameConflict.name}」(${shortTag})，禁止同名；请直接选中该槽位更新原车，或先改一个新名字再上场。`
+          : `赛场中已存在同名坦克「${nameConflict.name}」（作者：${nameConflict.ownerUsername || nameConflict.author}），禁止同名，请更换名称后再上场。`;
+        return {
+          status: 409,
+          body: {
+            ok: false,
+            duplicateName: true,
+            conflictBotId: nameConflict.id,
+            conflictOwnAccount: ownConflict,
+            error: conflictMsg,
+          },
+        };
+      }
+
+      if (existing) {
+        if (verifiedAccountId && !existing.accountId) {
+          existing.accountId = verifiedAccountId;
+          existing.ownerUsername = verifiedOwnerName;
+        }
+        if (requestedSlotId) {
+          existing.slotId = requestedSlotId;
+        }
         if (requestedTeam !== undefined) {
           existing.team = requestedTeam;
         }
+
+        const effectiveTeam = existing.team ?? null;
+        const deployedSignature = computeTankContentSignature({
+          ...cleanMeta,
+          chassisStyle: cleanMeta.chassisStyle ?? existing.chassisStyle,
+          treadStyle: cleanMeta.treadStyle ?? existing.treadStyle,
+          barrelColor: cleanMeta.barrelColor ?? existing.barrelColor,
+          bulletColor: cleanMeta.bulletColor ?? existing.bulletColor,
+          treadColor: cleanMeta.treadColor ?? existing.treadColor,
+          team: effectiveTeam,
+          code,
+        });
 
         if (phase === 'COMBAT') {
           existing.pendingCode = code;
           existing.pendingMeta = cleanMeta;
           existing.hasPendingCode = true;
+          if (verifiedAccountId && store && typeof store.syncDeployedBotToAccount === 'function') {
+            store.syncDeployedBotToAccount(verifiedAccountId, existing);
+          }
           broadcastRoomState();
           return {
             status: 200,
@@ -2241,7 +2525,10 @@ export function createArenaRoom(options) {
               ok: true,
               id: existing.id,
               botId: existing.id,
+              slotId: existing.slotId || null,
               editToken: existing.editToken,
+              deployedSignature,
+              updatedExisting: true,
               bot: toPublicBot(existing),
               hasPendingCode: true,
               queuedForNextBout: true,
@@ -2254,11 +2541,30 @@ export function createArenaRoom(options) {
         existing.author = cleanMeta.author;
         existing.color = cleanMeta.color;
         existing.accentColor = cleanMeta.accentColor;
+        if (cleanMeta.chassisStyle !== undefined) {
+          existing.chassisStyle = cleanMeta.chassisStyle;
+        }
+        if (cleanMeta.treadStyle !== undefined) {
+          existing.treadStyle = cleanMeta.treadStyle;
+        }
+        if (cleanMeta.barrelColor !== undefined) {
+          existing.barrelColor = cleanMeta.barrelColor;
+        }
+        if (cleanMeta.bulletColor !== undefined) {
+          existing.bulletColor = cleanMeta.bulletColor;
+        }
+        if (cleanMeta.treadColor !== undefined) {
+          existing.treadColor = cleanMeta.treadColor;
+        }
         existing.introTaunt = cleanMeta.introTaunt;
         existing.killTaunt = cleanMeta.killTaunt;
         existing.pendingCode = null;
         existing.pendingMeta = null;
         existing.hasPendingCode = false;
+        if (verifiedAccountId && store && typeof store.syncDeployedBotToAccount === 'function') {
+          store.syncDeployedBotToAccount(verifiedAccountId, existing);
+        }
+        persistBotsSnapshot();
         broadcastRoomState();
 
         return {
@@ -2267,7 +2573,10 @@ export function createArenaRoom(options) {
             ok: true,
             id: existing.id,
             botId: existing.id,
+            slotId: existing.slotId || null,
             editToken: existing.editToken,
+            deployedSignature,
+            updatedExisting: true,
             bot: toPublicBot(existing),
             hasPendingCode: false,
             queuedForNextBout: false,
@@ -2279,7 +2588,15 @@ export function createArenaRoom(options) {
       const editToken = crypto.randomBytes(16).toString('hex');
       const entry = {
         id,
+        slotId: requestedSlotId,
+        accountId: verifiedAccountId,
+        ownerUsername: verifiedOwnerName,
         ...cleanMeta,
+        chassisStyle: cleanMeta.chassisStyle || 'auto',
+        treadStyle: cleanMeta.treadStyle || 'auto',
+        barrelColor: cleanMeta.barrelColor || '',
+        bulletColor: cleanMeta.bulletColor || '',
+        treadColor: cleanMeta.treadColor || '',
         code,
         pendingCode: null,
         pendingMeta: null,
@@ -2294,7 +2611,12 @@ export function createArenaRoom(options) {
         stats: emptyStats(),
       };
       bots.set(id, entry);
+      if (verifiedAccountId && store && typeof store.syncDeployedBotToAccount === 'function') {
+        store.syncDeployedBotToAccount(verifiedAccountId, entry);
+      }
+      persistBotsSnapshot();
       broadcastRoomState();
+      const deployedSignature = computeTankContentSignature(entry);
 
       return {
         status: 200,
@@ -2302,10 +2624,81 @@ export function createArenaRoom(options) {
           ok: true,
           id,
           botId: id,
+          slotId: entry.slotId || null,
           editToken,
+          deployedSignature,
+          updatedExisting: false,
           bot: toPublicBot(entry),
           hasPendingCode: false,
           queuedForNextBout: phase === 'COMBAT',
+        },
+      };
+    },
+
+    inspectBot(payload = {}) {
+      const id = typeof (payload.id || payload.botId) === 'string' ? (payload.id || payload.botId).trim() : '';
+      const existing = bots.get(id);
+      if (!existing) {
+        return { status: 404, body: { ok: false, error: '未找到指定主机坦克' } };
+      }
+      const callerAccount =
+        store && payload.accountId
+          ? store.resolveAccountAuth(payload.accountId, payload.sessionToken)
+          : null;
+      const verifiedAccountId = callerAccount?.verified ? callerAccount.accountId : null;
+      const tokenMatches = Boolean(payload.editToken && payload.editToken === existing.editToken);
+      const ownerAccountMatches = Boolean(
+        verifiedAccountId && existing.accountId && verifiedAccountId === existing.accountId
+      );
+      const ownerPinProtected = Boolean(
+        existing.accountId && store && store.isAccountPinProtected(existing.accountId)
+      );
+
+      if (existing.isBuiltin) {
+        return {
+          status: 200,
+          body: {
+            ok: true,
+            editable: false,
+            cloneable: true,
+            bot: toPublicBot(existing),
+            code: existing.code,
+          },
+        };
+      }
+
+      if (tokenMatches || ownerAccountMatches || !ownerPinProtected) {
+        const effectiveCode = existing.hasPendingCode && existing.pendingCode ? existing.pendingCode : existing.code;
+        const effectiveMeta = existing.hasPendingCode && existing.pendingMeta ? existing.pendingMeta : existing;
+        const deployedSignature = computeTankContentSignature({
+          ...existing,
+          ...effectiveMeta,
+          code: effectiveCode,
+        });
+        return {
+          status: 200,
+          body: {
+            ok: true,
+            editable: true,
+            cloneable: true,
+            bot: toPublicBot(existing),
+            code: effectiveCode,
+            editToken: existing.editToken,
+            deployedSignature,
+          },
+        };
+      }
+
+      return {
+        status: 200,
+        body: {
+          ok: true,
+          editable: false,
+          cloneable: false,
+          requiresOwnerLogin: true,
+          ownerUsername: existing.ownerUsername || existing.author,
+          bot: toPublicBot(existing),
+          error: `该坦克由受口令保护的账户「${existing.ownerUsername || existing.author}」管理，请切换至该账户后编辑代码`,
         },
       };
     },
@@ -2316,13 +2709,29 @@ export function createArenaRoom(options) {
       if (!existing) {
         return { status: 404, body: { ok: false, error: '未找到指定坦克' } };
       }
-      if (!existing.isBuiltin && payload.editToken !== undefined && payload.editToken !== existing.editToken) {
+      const callerAccount =
+        store && payload.accountId
+          ? store.resolveAccountAuth(payload.accountId, payload.sessionToken)
+          : null;
+      const ownerAccountMatches = Boolean(
+        callerAccount?.verified && existing.accountId && callerAccount.accountId === existing.accountId
+      );
+      if (
+        !existing.isBuiltin &&
+        !ownerAccountMatches &&
+        payload.editToken !== undefined &&
+        payload.editToken !== existing.editToken
+      ) {
         return {
           status: 403,
           body: { ok: false, error: 'editToken 不匹配，无权移除该坦克' },
         };
       }
       bots.delete(id);
+      if (store && typeof store.detachDeployedBotFromAccounts === 'function') {
+        store.detachDeployedBotFromAccounts(id);
+      }
+      persistBotsSnapshot();
       refundIneligibleWagers(Array.from(bots.keys()));
       await sandbox.removeBot(id);
       broadcastRoomState();
@@ -2401,6 +2810,7 @@ export function createArenaRoom(options) {
         return { status: 400, body: { ok: false, error: `不支持的阵营标识: ${rawTeam}` } };
       }
       bot.team = isExplicitClear ? null : normalized;
+      persistBotsSnapshot();
       broadcastRoomState();
       return { status: 200, body: { ok: true, bot: toPublicBot(bot), room: getRoomState() } };
     },
@@ -2423,10 +2833,12 @@ export function createArenaRoom(options) {
         settings.mazeScale = payload.mazeScale;
       }
       if (payload.mapStyle !== undefined) {
-        if (!VALID_MAP_STYLES.has(payload.mapStyle)) {
+        const cleanStyle =
+          typeof payload.mapStyle === 'string' ? payload.mapStyle.trim().toLowerCase() : '';
+        if (!VALID_MAP_STYLES.has(cleanStyle)) {
           return { status: 400, body: { ok: false, error: `不支持的地图样式: ${payload.mapStyle}` } };
         }
-        settings.mapStyle = payload.mapStyle;
+        settings.mapStyle = cleanStyle === 'random' ? 'random' : resolveMapStyle(cleanStyle);
       }
       if (payload.mapTheme !== undefined) {
         if (!VALID_MAP_THEMES.has(payload.mapTheme)) {
@@ -2469,6 +2881,7 @@ export function createArenaRoom(options) {
         series.mode = settings.mode;
         series.totalRounds = settings.totalRounds;
       }
+      persistSettingsSnapshot();
       broadcastRoomState();
       return { status: 200, body: { ok: true, settings: { ...settings } } };
     },

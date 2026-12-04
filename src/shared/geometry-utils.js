@@ -888,6 +888,9 @@ export function createArenaUtils(rngFn = Math.random, options = {}) {
         }
 
         for (let m = 0; m < images1.length; m++) {
+          if (tickDeadline !== Infinity && budgetLeft() < 1.1) {
+            break;
+          }
           const img = images1[m];
           for (let k = 0; k < nearXs.length; k++) {
             const px2 = nearXs[k];
@@ -917,6 +920,9 @@ export function createArenaUtils(rngFn = Math.random, options = {}) {
       if (!best) {
         const sweepCount = 60;
         for (let s = 0; s < sweepCount; s++) {
+          if ((s & 7) === 0 && tickDeadline !== Infinity && budgetLeft() < 1.1) {
+            break;
+          }
           const ang = -Math.PI + (s / sweepCount) * Math.PI * 2;
           // Trace each sweep ray once and test all nearby enemies against its segments.
           if (maxBounces < SCRATCH_MAX_SEGS) {
@@ -1304,6 +1310,59 @@ export function createArenaUtils(rngFn = Math.random, options = {}) {
     const turn = clamp(fwdDiff / 0.35, -1, 1);
     const throttle = Math.abs(fwdDiff) > Math.PI * 0.45 ? 0.15 : 1;
     return { throttle, turn, shoot: false, ...extra };
+  }
+
+  /**
+   * Computes an independent turret-only aiming action slewing `me.turretAngle` toward `targetAngle`
+   * without moving or rotating the tank hull.
+   */
+  function aimTurretToward(me, targetAngle, extra = {}) {
+    const currentTurret = Number.isFinite(me?.turretAngle)
+      ? me.turretAngle
+      : Number.isFinite(me?.angle)
+        ? me.angle
+        : 0;
+    const normalized = normalizeAngle(targetAngle);
+    const diff = angleDiff(currentTurret, normalized);
+    const turretTurn = clamp(diff / 0.28, -1, 1);
+    return {
+      throttle: 0,
+      turn: 0,
+      turretTurn,
+      aimAngle: normalized,
+      shoot: false,
+      ...extra,
+    };
+  }
+
+  /**
+   * Combines independent hull movement (`moveTarget` as a `{ x, y }` waypoint or numeric heading
+   * angle in radians, or `null` to stay stationary) with gyro-stabilized turret aiming toward
+   * `aimAngle` (or `null` to track hull movement).
+   */
+  function driveAndAim(me, moveTarget, aimAngle, extra = {}) {
+    let baseAction;
+    if (typeof moveTarget === 'number' && Number.isFinite(moveTarget)) {
+      baseAction = moveTowardAngle(me, moveTarget);
+    } else if (moveTarget && typeof moveTarget === 'object' && Number.isFinite(moveTarget.x) && Number.isFinite(moveTarget.y)) {
+      baseAction = driveTowardPoint(me, moveTarget);
+    } else {
+      baseAction = { throttle: 0, turn: 0, shoot: false };
+    }
+
+    if (typeof aimAngle === 'number' && Number.isFinite(aimAngle)) {
+      const currentTurret = Number.isFinite(me?.turretAngle)
+        ? me.turretAngle
+        : Number.isFinite(me?.angle)
+          ? me.angle
+          : 0;
+      const normalizedAim = normalizeAngle(aimAngle);
+      const diff = angleDiff(currentTurret, normalizedAim);
+      baseAction.turretTurn = clamp(diff / 0.28, -1, 1);
+      baseAction.aimAngle = normalizedAim;
+    }
+
+    return { ...baseAction, ...extra };
   }
 
   function random() {
@@ -1925,6 +1984,8 @@ export function createArenaUtils(rngFn = Math.random, options = {}) {
     turnToward,
     driveTowardPoint,
     moveTowardAngle,
+    aimTurretToward,
+    driveAndAim,
     random,
     cellOf,
     cellCenter,

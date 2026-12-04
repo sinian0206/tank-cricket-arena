@@ -17,9 +17,15 @@ import {
   updateSlot,
   setActiveSlot,
   reconcileGarageWithRoom,
+  hydrateGarageFromAccount,
+  openInspectedBotInGarage,
   serializeSlotToJsFile,
   parseJsFileToSlotPatch,
+  buildUniqueTankName,
+  findDuplicateNameConflict,
+  hasUnsyncedLocalChanges,
 } from '../src/web/public/garage-store.js';
+import { computeTankContentSignature } from '../src/shared/factions.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.resolve(__dirname, '../src/web/public');
@@ -81,6 +87,11 @@ describe('loadGarage, legacy v1 migration, and saveGarage', () => {
     assert.equal(state.slots[0].code, STARTER_TEMPLATES[0].code);
     assert.equal(state.slots[0].color, GARAGE_PALETTE[0].color);
     assert.equal(state.slots[0].accentColor, GARAGE_PALETTE[0].accentColor);
+    assert.equal(state.slots[0].chassisStyle, 'auto');
+    assert.equal(state.slots[0].treadStyle, 'auto');
+    assert.equal(state.slots[0].barrelColor, '');
+    assert.equal(state.slots[0].bulletColor, '');
+    assert.equal(state.slots[0].treadColor, '');
     assert.equal(state.slots[0].remoteBotId, null);
     assert.equal(state.slots[0].editToken, null);
     assert.equal(state.slots[0].enabled, true);
@@ -212,6 +223,11 @@ describe('garage slot CRUD: createSlot, cloneSlot, deleteSlot, updateSlot, setAc
       author: '机甲师',
       color: '#8b5cf6',
       accentColor: '#ddd6fe',
+      chassisStyle: 'shogun',
+      treadStyle: 'neon',
+      barrelColor: '#e2e8f0',
+      bulletColor: '#f472b6',
+      treadColor: '#38bdf8',
       introTaunt: '锁定目标',
       killTaunt: '一发入魂',
       code: SIMPLE_BOT_CODE,
@@ -225,6 +241,11 @@ describe('garage slot CRUD: createSlot, cloneSlot, deleteSlot, updateSlot, setAc
     assert.equal(firstClone.slot.author, '机甲师');
     assert.equal(firstClone.slot.color, '#8b5cf6');
     assert.equal(firstClone.slot.accentColor, '#ddd6fe');
+    assert.equal(firstClone.slot.chassisStyle, 'leopard');
+    assert.equal(firstClone.slot.treadStyle, 'neon');
+    assert.equal(firstClone.slot.barrelColor, '#e2e8f0');
+    assert.equal(firstClone.slot.bulletColor, '#f472b6');
+    assert.equal(firstClone.slot.treadColor, '#38bdf8');
     assert.equal(firstClone.slot.code, SIMPLE_BOT_CODE);
     assert.equal(firstClone.slot.remoteBotId, null);
     assert.equal(firstClone.slot.editToken, null);
@@ -295,13 +316,35 @@ describe('garage slot CRUD: createSlot, cloneSlot, deleteSlot, updateSlot, setAc
       name: '新名称',
       color: 'not-hex',
       accentColor: '#112233',
+      chassisStyle: 'prism',
+      treadStyle: 'frost',
+      barrelColor: '#ABCDEF',
+      bulletColor: '#FF5500',
+      treadColor: '#22D3EE',
       introTaunt: '一二三四五六七八九十一二三四五六',
     });
     assert.notEqual(updated, switched);
     assert.equal(updated.slots[0].name, '新名称');
     assert.equal(updated.slots[0].color, switched.slots[0].color);
     assert.equal(updated.slots[0].accentColor, '#112233');
+    assert.equal(updated.slots[0].chassisStyle, 'ztz99a');
+    assert.equal(updated.slots[0].treadStyle, 'frost');
+    assert.equal(updated.slots[0].barrelColor, '#abcdef');
+    assert.equal(updated.slots[0].bulletColor, '#ff5500');
+    assert.equal(updated.slots[0].treadColor, '#22d3ee');
     assert.equal(updated.slots[0].introTaunt.length, 14);
+    const badStyle = updateSlot(updated, s1, {
+      chassisStyle: 'invalid-hull',
+      treadStyle: 'invalid-tread',
+      barrelColor: 'auto',
+      bulletColor: 'bad-hex',
+      treadColor: '',
+    });
+    assert.equal(badStyle.slots[0].chassisStyle, 'auto');
+    assert.equal(badStyle.slots[0].treadStyle, 'auto');
+    assert.equal(badStyle.slots[0].barrelColor, '');
+    assert.equal(badStyle.slots[0].bulletColor, '');
+    assert.equal(badStyle.slots[0].treadColor, '');
     assert.ok(updated.slots[0].updatedAt >= prevUpdatedAt);
     // Original remained untouched.
     assert.notEqual(switched.slots[0].name, '新名称');
@@ -390,6 +433,11 @@ describe('serializeSlotToJsFile and parseJsFileToSlotPatch', () => {
       author: '战术官',
       color: '#f43f5e',
       accentColor: '#fda4af',
+      chassisStyle: 'viper',
+      treadStyle: 'flame',
+      barrelColor: '#fef08a',
+      bulletColor: '#fb7185',
+      treadColor: '#f97316',
       introTaunt: '看准死角！',
       killTaunt: '干净利落',
       code: SIMPLE_BOT_CODE,
@@ -404,6 +452,11 @@ describe('serializeSlotToJsFile and parseJsFileToSlotPatch', () => {
     assert.equal(parsed.author, '战术官');
     assert.equal(parsed.color, '#f43f5e');
     assert.equal(parsed.accentColor, '#fda4af');
+    assert.equal(parsed.chassisStyle, 'leclerc');
+    assert.equal(parsed.treadStyle, 'flame');
+    assert.equal(parsed.barrelColor, '#fef08a');
+    assert.equal(parsed.bulletColor, '#fb7185');
+    assert.equal(parsed.treadColor, '#f97316');
     assert.equal(parsed.introTaunt, '看准死角！');
     assert.equal(parsed.killTaunt, '干净利落');
     assert.equal(parsed.code, SIMPLE_BOT_CODE);
@@ -496,6 +549,11 @@ describe('local-sandbox-worker.js Node E2E (garage_brawl and vs_builtin)', () =>
             author: 'A',
             color: '#22c55e',
             accentColor: '#bef264',
+            chassisStyle: 'diesel',
+            treadStyle: 'spark',
+            barrelColor: '#f8fafc',
+            bulletColor: '#4ade80',
+            treadColor: '#facc15',
             code: STARTER_TEMPLATES[0].code,
             isActiveDraft: true,
           },
@@ -532,6 +590,16 @@ describe('local-sandbox-worker.js Node E2E (garage_brawl and vs_builtin)', () =>
         ready.snapshot.tanks.map((t) => t.name),
         ['绿影一号', '青电二号', '猩红三号']
       );
+      assert.equal(ready.snapshot.tanks[0].chassisStyle, 't90m');
+      assert.equal(ready.snapshot.tanks[0].treadStyle, 'spark');
+      assert.equal(ready.snapshot.tanks[0].barrelColor, '#f8fafc');
+      assert.equal(ready.snapshot.tanks[0].bulletColor, '#4ade80');
+      assert.equal(ready.snapshot.tanks[0].treadColor, '#facc15');
+      assert.ok(typeof ready.snapshot.tanks[1].chassisStyle === 'string');
+      assert.ok(typeof ready.snapshot.tanks[1].treadStyle === 'string');
+      assert.equal('diorama' in ready.snapshot.map, false);
+      assert.equal('solidCells' in ready.snapshot.map, false);
+      assert.equal(ready.snapshot.map.style, 'classic');
 
       worker.send({ type: 'step', seq: 2, steps: 3 });
       assert.equal(worker.messages.length, 2);
@@ -674,5 +742,163 @@ describe('local-sandbox-worker.js Node E2E (garage_brawl and vs_builtin)', () =>
     } finally {
       worker.restore();
     }
+  });
+});
+
+describe('host account hydration & click-to-inspect bot loading', () => {
+  it('hydrates garage slots from host account and opens inspected remote bots for editing or cloning', () => {
+    const localGarage = loadGarage(createMemoryStorage(), STARTER_TEMPLATES);
+    const hostGarage = {
+      activeSlotId: 'host-slot-2',
+      slots: [
+        {
+          slotId: 'host-slot-1',
+          name: '经典一号',
+          chassisStyle: 'classic',
+          treadStyle: 'classic',
+          color: '#2f6f4e',
+          accentColor: '#8fbc94',
+          code: SIMPLE_BOT_CODE,
+          remoteBotId: 'bot-classic-1',
+          editToken: 'tok-host-1',
+        },
+        {
+          slotId: 'host-slot-2',
+          name: '99A 主力',
+          chassisStyle: 'ztz99a',
+          treadStyle: 'neon',
+          color: '#235789',
+          accentColor: '#c9ddf0',
+          code: SIMPLE_BOT_CODE,
+          remoteBotId: 'bot-99a-2',
+          editToken: 'tok-host-2',
+        },
+      ],
+    };
+
+    const hydrated = hydrateGarageFromAccount(hostGarage, STARTER_TEMPLATES, localGarage);
+    assert.equal(hydrated.slots.length, 2);
+    assert.equal(hydrated.activeSlotId, 'host-slot-2');
+    assert.equal(hydrated.slots[0].chassisStyle, 'classic');
+    assert.equal(hydrated.slots[1].chassisStyle, 'ztz99a');
+
+    // Editable remote bot binds directly to existing slot if matched, or creates bound slot if new
+    const inspectedEditable = openInspectedBotInGarage(
+      hydrated,
+      {
+        editable: true,
+        editToken: 'tok-new-99',
+        code: `${SIMPLE_BOT_CODE}\n// edited`,
+        bot: {
+          id: 'bot-host-new',
+          name: '虎式重坦',
+          author: '老王',
+          chassisStyle: 'tiger',
+          treadStyle: 'flame',
+          color: '#c93424',
+          accentColor: '#f2d3a8',
+          enabled: true,
+        },
+      },
+      STARTER_TEMPLATES
+    );
+    assert.equal(inspectedEditable.slot.remoteBotId, 'bot-host-new');
+    assert.equal(inspectedEditable.slot.editToken, 'tok-new-99');
+    assert.equal(inspectedEditable.slot.chassisStyle, 'tiger');
+    assert.equal(inspectedEditable.state.activeSlotId, inspectedEditable.slot.slotId);
+
+    // Non-editable (PIN-protected other player's bot) opens as an unbound local editable clone
+    const inspectedReadonly = openInspectedBotInGarage(
+      inspectedEditable.state,
+      {
+        editable: false,
+        code: SIMPLE_BOT_CODE,
+        bot: {
+          id: 'bot-locked-3',
+          name: '别人家豹2',
+          author: '队友',
+          chassisStyle: 'leopard',
+          color: '#5b6844',
+          accentColor: '#d2d9b8',
+        },
+      },
+      STARTER_TEMPLATES
+    );
+    assert.equal(inspectedReadonly.slot.remoteBotId, null);
+    assert.equal(inspectedReadonly.slot.editToken, null);
+    assert.equal(inspectedReadonly.slot.chassisStyle, 'leopard');
+    assert.ok(inspectedReadonly.slot.name.includes('副本'));
+  });
+
+  it('enforces unique tank names, detects dirty edits, auto-rebinds by slotId, and avoids duplicate inspect slots', () => {
+    const initial = loadGarage(createMemoryStorage(), STARTER_TEMPLATES);
+    const s1 = initial.slots[0].slotId;
+    let state = updateSlot(initial, s1, { name: 'Neno', code: SIMPLE_BOT_CODE });
+
+    // 1. createSlot & cloneSlot automatically avoid both garage and live arena names
+    const created = createSlot(state, { name: 'Neno' }, STARTER_TEMPLATES, ['Neno #2']);
+    assert.equal(created.slot.name, 'Neno #3');
+    state = created.state;
+
+    // 2. findDuplicateNameConflict detects case-insensitive garage and arena conflicts
+    const garageDup = findDuplicateNameConflict(state, created.slot.slotId, '  neno  ', []);
+    assert.equal(garageDup.conflict, true);
+    assert.equal(garageDup.scope, 'garage');
+
+    const arenaDup = findDuplicateNameConflict(state, created.slot.slotId, '自由之翼', [
+      { id: 'bot-other', name: '自由之翼', author: '队友' },
+    ]);
+    assert.equal(arenaDup.conflict, true);
+    assert.equal(arenaDup.scope, 'arena');
+
+    // 3. hasUnsyncedLocalChanges flips true on local edit and clears when deployedSignature matches
+    const sig = computeTankContentSignature(state.slots[0]);
+    state = updateSlot(state, s1, {
+      remoteBotId: 'bot-neno',
+      editToken: 'tok-neno',
+      deployedSignature: sig,
+    });
+    assert.equal(hasUnsyncedLocalChanges(state.slots[0]), false);
+
+    state = updateSlot(state, s1, { code: `${SIMPLE_BOT_CODE}\n// tweaked` });
+    assert.equal(hasUnsyncedLocalChanges(state.slots[0]), true);
+
+    // 4. reconcileGarageWithRoom auto-rebinds unbound slot when accountId + slotId match live bot
+    let unboundState = updateSlot(state, s1, { remoteBotId: null, editToken: null });
+    assert.equal(unboundState.slots[0].remoteBotId, null);
+    const rebound = reconcileGarageWithRoom(
+      unboundState,
+      [{ id: 'bot-neno', slotId: s1, accountId: 'acc-1', name: 'Neno', enabled: true }],
+      { accountId: 'acc-1' }
+    );
+    assert.equal(rebound.changed, true);
+    assert.equal(rebound.state.slots[0].remoteBotId, 'bot-neno');
+
+    // 5. openInspectedBotInGarage reuses unbound same-name slot instead of spawning a duplicate twin
+    const countBefore = unboundState.slots.length;
+    const inspected = openInspectedBotInGarage(
+      unboundState,
+      {
+        editable: true,
+        editToken: 'tok-rebound',
+        code: SIMPLE_BOT_CODE,
+        bot: {
+          id: 'bot-neno',
+          slotId: s1,
+          name: 'Neno',
+          author: 'FJC',
+          color: '#c93424',
+          accentColor: '#f2d3a8',
+          chassisStyle: 'ztz99a',
+          enabled: true,
+        },
+      },
+      STARTER_TEMPLATES
+    );
+    assert.equal(inspected.linkedExisting, true);
+    assert.equal(inspected.state.slots.length, countBefore);
+    assert.equal(inspected.slot.slotId, s1);
+    assert.equal(inspected.slot.remoteBotId, 'bot-neno');
+    assert.equal(buildUniqueTankName('Neno', inspected.state.slots), 'Neno #2');
   });
 });

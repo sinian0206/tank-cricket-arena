@@ -41,6 +41,10 @@ export const RULES_DOC = Object.freeze({
     unit: 'rad/s',
     desc: '满转向（turn = ±1）时的车体角速度。',
   }),
+  turretTurnSpeed: Object.freeze({
+    unit: 'rad/s',
+    desc: '独立炮塔满转速（turretTurn = ±1 或使用 aimAngle 自动追踪）时的世界角速度（默认 5.4 rad/s，OVERDRIVE 期间同步 ×1.35）。',
+  }),
   maxAmmo: Object.freeze({
     unit: 'rounds',
     desc: '单台坦克在场上同时允许存在的最大己方子弹数（命中或销毁立即退还）。',
@@ -59,7 +63,7 @@ export const RULES_DOC = Object.freeze({
   }),
   maxBounces: Object.freeze({
     unit: 'count',
-    desc: '普通与散弹子弹在销毁前的最大墙壁反弹次数（HOMING 追踪弹上限为 min(3, maxBounces)，瞬时 LASER 激光束固定为 laserBounces = 4 跳）。',
+    desc: '普通与散弹子弹在销毁前的最大墙壁反弹次数（HOMING 追踪弹上限为 min(3, maxBounces)，蓄力 LASER 激光束固定为 laserBounces = 4 跳且无限射程）。',
   }),
   bulletLifetimeTicks: Object.freeze({
     unit: 'tick',
@@ -71,27 +75,31 @@ export const RULES_DOC = Object.freeze({
   }),
   laserSpeedMultiplier: Object.freeze({
     unit: '×',
-    desc: '历史兼容激光弹速倍率常量（2.1 倍）；当前 LASER 已升级为瞬时 4 跳穿透折射激光束（见 laserBounces）。',
+    desc: '历史兼容激光弹速倍率常量（2.1 倍）；当前 LASER 为 4 跳无限射程蓄力锁定穿透折射激光束（见 laserBounces / laserChargeTicks / laserMaxRange）。',
   }),
   laserBounces: Object.freeze({
     unit: 'count',
-    desc: 'LASER 瞬时折射激光束的最大墙壁反射次数（固定 4 次，最多 5 段折线 / 6 个顶点，瞬时穿透命中路径上的敌方坦克与已武装地雷）。',
+    desc: 'LASER 折射激光束的最大墙壁反射次数（固定 4 次，最多 5 段折线 / 6 个顶点，无限射程，蓄力结束后瞬时穿透路径上的敌方坦克）。',
+  }),
+  laserChargeTicks: Object.freeze({
+    unit: 'tick',
+    desc: 'LASER 按下开火后的红外预警蓄力帧数（默认 15 tick = 0.25s）；蓄力期间光路锁定、发射者定身硬直，预警线实时公布在 state.laserWarnings，若蓄力者被击杀或中 EMP 则激光直接打断取消。',
+  }),
+  laserCooldownTicks: Object.freeze({
+    unit: 'tick',
+    desc: 'LASER 主光束激发后的武器后摇冷却帧数（默认 30 tick = 0.50s；OVERDRIVE 过载期间缩减为 18 tick）。',
+  }),
+  laserMaxRange: Object.freeze({
+    unit: 'px',
+    desc: 'LASER 光程上限；当前固定为 null（无距离限制，始终完整走完 4 次墙壁折射 / 5 段折线）。',
+  }),
+  laserHitRadius: Object.freeze({
+    unit: 'px',
+    desc: 'LASER 主光束核心碰撞半径（默认 2.0px，命中坦克判定距离为 target.radius + laserHitRadius = 15px）。',
   }),
   scatterSpreadRad: Object.freeze({
     unit: 'rad',
     desc: 'SCATTER 三连散弹左右两侧弹丸相对中心角 ± 的扇形夹角（0.18 rad）。',
-  }),
-  mineArmTicks: Object.freeze({
-    unit: 'tick',
-    desc: '拾取 MINE 能量箱布雷后，地雷从埋设到进入武装激活态的延迟帧数（45 tick）。',
-  }),
-  mineTriggerRadius: Object.freeze({
-    unit: 'px',
-    desc: '已武装地雷的踩踏触发半径（26px；爆炸杀伤半径为 42px）。',
-  }),
-  mineVisibleRadius: Object.freeze({
-    unit: 'px',
-    desc: '敌方地雷对己方的最大可见距离（95px）；己方与同阵营友军地雷始终可见。',
   }),
   overdriveTicks: Object.freeze({
     unit: 'tick',
@@ -103,11 +111,35 @@ export const RULES_DOC = Object.freeze({
   }),
   empRadius: Object.freeze({
     unit: 'px',
-    desc: '拾取 EMP 脉冲能量箱时立即触发的电磁冲击波半径（165px），清除范围内敌弹与敌雷并对敌方施加 45 tick 武器干扰冷却。',
+    desc: '拾取 EMP 脉冲能量箱时立即触发的电磁冲击波半径（165px），清除范围内敌弹、打断敌方激光蓄力并对敌方施加 45 tick 武器干扰冷却。',
   }),
   homingTurnRate: Object.freeze({
     unit: 'rad/s',
     desc: 'HOMING 追踪导弹每帧朝最近存活敌方坦克平滑转向的最大角速率（2.35 rad/s，弹速为 bulletSpeed * 0.88，碰撞半径 4.5px）。',
+  }),
+  ammoBoostTicks: Object.freeze({
+    unit: 'tick',
+    desc: '拾取 AMMO_BOX 弹药箱后获得的急速装填强化持续帧数（300 tick = 5s，同时瞬时回满弹药并清零开火冷却，持续期间开火/激光冷却减半）。',
+  }),
+  cloakTicks: Object.freeze({
+    unit: 'tick',
+    desc: '拾取 CLOAK 光学迷彩箱后的隐身持续帧数（270 tick = 4.5s；开火会立即解除隐身）。',
+  }),
+  cloakRevealRadius: Object.freeze({
+    unit: 'px',
+    desc: '敌方坦克处于 CLOAK 隐身状态时的反隐身显形距离阈值（115px）；超出此距离不会出现在敌方的 state.enemies 与 HOMING 自动锁敌中。',
+  }),
+  shockwaveRadius: Object.freeze({
+    unit: 'px',
+    desc: '拾取 SHOCKWAVE 斥力脉冲箱时瞬间释放的动能冲击半径（155px），弹反范围内敌方子弹（转为己方所有）并震退附近敌方坦克。',
+  }),
+  breacherSpeed: Object.freeze({
+    unit: 'px/s',
+    desc: 'BREACHER 破甲高爆弹的重型弹丸飞行速率（440 px/s，最多 1 跳，开火不消耗常规弹药）。',
+  }),
+  breacherBlastRadius: Object.freeze({
+    unit: 'px',
+    desc: 'BREACHER 破甲高爆弹爆炸时的致命冲击波范围半径（46px；可对范围内敌方坦克造成致命高爆伤害，护盾可抵挡）。',
   }),
   warmupTicks: Object.freeze({
     unit: 'tick',
@@ -151,8 +183,8 @@ export const STATE_SCHEMA = Object.freeze([
   },
   {
     path: 'state.rules',
-    type: 'Readonly<Record<string, number | string>>',
-    desc: '本局冻结的公开物理与赛制规则常量对象（对应 RULES_DOC 中的全部 28 个键）。',
+    type: 'Readonly<Record<string, number | string | null>>',
+    desc: '本局冻结的公开物理与赛制规则常量对象（对应 RULES_DOC 中的全部 36 个键，含独立炮塔转速 turretTurnSpeed）。',
     since: 2,
   },
   {
@@ -164,7 +196,7 @@ export const STATE_SCHEMA = Object.freeze([
   {
     path: 'state.recentEvents',
     type: 'Array<{ type: string, tick: number, [key: string]: unknown }>',
-    desc: "自本坦克上次决策以来的公开事件切片（最多 16 条）：'kill' | 'self_kill' | 'shot_fired' | 'powerup_collected' | 'mine_armed'（仅己方地雷）| 'shield_break' | 'emp_pulse' | 'sudden_death'。",
+    desc: "自本坦克上次决策以来的公开事件切片（最多 16 条）：'kill' | 'self_kill' | 'shot_fired' | 'laser_charge' | 'powerup_collected' | 'shield_break' | 'emp_pulse' | 'ammo_refill' | 'cloak_engage' | 'shockwave_pulse' | 'breacher_blast' | 'sudden_death'。",
     since: 2,
   },
   {
@@ -212,8 +244,20 @@ export const STATE_SCHEMA = Object.freeze([
   {
     path: 'state.me.angle',
     type: 'number',
-    desc: '己方坦克当前朝向弧度 (-PI, PI]（炮管与车体同向）。',
+    desc: '己方车体当前行进朝向弧度 (-PI, PI]（控制前进/倒车方向）。',
     since: 1,
+  },
+  {
+    path: 'state.me.turretAngle',
+    type: 'number',
+    desc: '己方独立炮塔当前世界绝对朝向弧度 (-PI, PI]（所有实弹、散弹、破甲弹、追踪弹与 4 跳蓄力激光均沿此方向发射）。',
+    since: 2,
+  },
+  {
+    path: 'state.me.turretRelativeAngle',
+    type: 'number',
+    desc: '己方炮塔相对车体的有符号偏角 angleDiff(me.angle, me.turretAngle)，范围 (-PI, PI]。',
+    since: 2,
   },
   {
     path: 'state.me.radius',
@@ -248,19 +292,37 @@ export const STATE_SCHEMA = Object.freeze([
   {
     path: 'state.me.shield',
     type: 'boolean',
-    desc: '是否持有一次性护盾（可抵挡 1 次子弹、地雷或缩圈电击）。',
+    desc: '是否持有一次性护盾（可抵挡 1 次子弹、激光或缩圈电击）。',
     since: 1,
   },
   {
     path: 'state.me.specialWeapon',
-    type: "'SCATTER' | 'LASER' | 'HOMING' | null",
-    desc: "当前待发单次特殊武器：'SCATTER'（±0.18 rad 三连散弹）、'LASER'（瞬时 4 跳穿透折射激光束，开火不消耗常规弹药）或 'HOMING'（2.35 rad/s 自动追踪导弹，最多 3 跳）；注：'SHIELD'/'MINE'/'OVERDRIVE'/'EMP' 拾取后立即生效而非写入该字段。",
+    type: "'SCATTER' | 'LASER' | 'HOMING' | 'BREACHER' | null",
+    desc: "当前待发单次特殊武器：'SCATTER'（±0.18 rad 三连散弹）、'LASER'（4 跳无限射程蓄力预警穿透折射激光束，15 tick 蓄力定身，不耗常规弹药）、'HOMING'（2.35 rad/s 自动追踪导弹，最多 3 跳）或 'BREACHER'（440 px/s 重型破甲高爆弹，1 跳，不耗常规弹药，命中目标或第二次撞墙触发 46px 范围致命爆破，护盾可挡）；注：'SHIELD'/'OVERDRIVE'/'EMP'/'AMMO_BOX'/'CLOAK'/'SHOCKWAVE' 拾取后立即生效而非写入该字段。",
     since: 1,
+  },
+  {
+    path: 'state.me.laserChargeTicks',
+    type: 'number',
+    desc: '己方当前激光蓄力剩余帧数（> 0 表示正在定身蓄力并锁定红外预警线，0 表示未处于蓄力态）。',
+    since: 2,
   },
   {
     path: 'state.me.overdriveTicks',
     type: 'number',
     desc: '己方当前剩余 OVERDRIVE 过载强化帧数（> 0 时移速 ×1.45、转向 ×1.35、开火冷却 ×0.6 最低 6 tick）。',
+    since: 2,
+  },
+  {
+    path: 'state.me.cloakTicks',
+    type: 'number',
+    desc: '己方当前光学迷彩隐身剩余帧数（> 0 时超出 cloakRevealRadius=115px 的敌方无法在 state.enemies 看到你，开火立即破隐）。',
+    since: 2,
+  },
+  {
+    path: 'state.me.ammoBoostTicks',
+    type: 'number',
+    desc: '己方当前 AMMO_BOX 急速装填强化剩余帧数（> 0 时开火与激光冷却减半，最低 4 tick）。',
     since: 2,
   },
   {
@@ -338,8 +400,20 @@ export const STATE_SCHEMA = Object.freeze([
   {
     path: 'state.enemies[].angle',
     type: 'number',
-    desc: '敌方坦克朝向弧度 (-PI, PI]。',
+    desc: '敌方车体行进朝向弧度 (-PI, PI]。',
     since: 1,
+  },
+  {
+    path: 'state.enemies[].turretAngle',
+    type: 'number',
+    desc: '敌方独立炮塔世界朝向弧度 (-PI, PI]（可用于预判敌方瞄准线与即将开火方向）。',
+    since: 2,
+  },
+  {
+    path: 'state.enemies[].turretRelativeAngle',
+    type: 'number',
+    desc: '敌方炮塔相对其车体的有符号偏角 (-PI, PI]。',
+    since: 2,
   },
   {
     path: 'state.enemies[].radius',
@@ -361,14 +435,32 @@ export const STATE_SCHEMA = Object.freeze([
   },
   {
     path: 'state.enemies[].specialWeapon',
-    type: "'SCATTER' | 'LASER' | 'HOMING' | null",
+    type: "'SCATTER' | 'LASER' | 'HOMING' | 'BREACHER' | null",
     desc: '敌方坦克当前持有的待发特殊武器类型。',
     since: 1,
+  },
+  {
+    path: 'state.enemies[].laserChargeTicks',
+    type: 'number',
+    desc: '该敌方当前激光蓄力剩余帧数（> 0 时对方处于定身硬直状态，是极佳的躲线反杀或 EMP 打断窗口）。',
+    since: 2,
   },
   {
     path: 'state.enemies[].overdriveTicks',
     type: 'number',
     desc: '敌方坦克剩余 OVERDRIVE 过载强化帧数（0 表示未过载）。',
+    since: 2,
+  },
+  {
+    path: 'state.enemies[].cloakTicks',
+    type: 'number',
+    desc: '该敌方当前光学迷彩隐身剩余帧数（仅当对方距离 <= cloakRevealRadius=115px 时可见）。',
+    since: 2,
+  },
+  {
+    path: 'state.enemies[].ammoBoostTicks',
+    type: 'number',
+    desc: '该敌方当前 AMMO_BOX 急速装填强化剩余帧数。',
     since: 2,
   },
   {
@@ -487,8 +579,8 @@ export const STATE_SCHEMA = Object.freeze([
   },
   {
     path: 'state.bullets[].kind',
-    type: "'NORMAL' | 'SCATTER' | 'HOMING'",
-    desc: "飞行弹丸弹种类型（注：LASER 为瞬时 4 跳光束，不在 bullets 队列驻留；HOMING 导弹会自动追踪最近敌方）。",
+    type: "'NORMAL' | 'SCATTER' | 'HOMING' | 'BREACHER'",
+    desc: "飞行弹丸弹种类型（注：LASER 蓄力预警在 state.laserWarnings；HOMING 自动追踪非隐身敌方；BREACHER 为 440px/s 重型破甲高爆弹，最多 1 跳，命中或二次撞墙触发 46px 范围爆破伤害）。",
     since: 1,
   },
   {
@@ -505,15 +597,57 @@ export const STATE_SCHEMA = Object.freeze([
   },
   {
     path: 'state.powerups',
-    type: "Array<{ id: string, kind: 'SHIELD' | 'SCATTER' | 'LASER' | 'MINE' | 'OVERDRIVE' | 'HOMING' | 'EMP', x: number, y: number }>",
-    desc: '场上待拾取的 7 种能量箱列表（接触半径 tank.radius + 14px 即触发拾取）。',
+    type: "Array<{ id: string, kind: 'SHIELD' | 'SCATTER' | 'LASER' | 'OVERDRIVE' | 'HOMING' | 'EMP' | 'AMMO_BOX' | 'CLOAK' | 'SHOCKWAVE' | 'BREACHER', x: number, y: number }>",
+    desc: '场上待拾取的 10 种战术能量箱列表（接触半径 tank.radius + 14px 即触发拾取）。',
     since: 1,
   },
   {
-    path: 'state.mines',
-    type: 'Array<{ id: string, ownerId: string, x: number, y: number, armed: boolean, radius: number }>',
-    desc: '可见地雷列表。己方地雷始终可见；敌方地雷仅在距自己 <= mineVisibleRadius（95px）内才可见。radius 为触发半径（26px），爆炸杀伤半径为 42px。',
-    since: 1,
+    path: 'state.laserWarnings',
+    type: 'Array<{ id: string, ownerId: string, isMine: boolean, points: Array<{ x: number, y: number }>, bounces: number, ticksRemaining: number, totalChargeTicks: number }>',
+    desc: '场上正在蓄力锁定的 4 跳无限射程激光红外预警列表。当 ticksRemaining 归零时主光束沿 points 折线瞬时击杀路径上目标（宽度 = 目标半径 + laserHitRadius）；请第一时间沿垂直于预警线段的方向横移或倒车脱离！',
+    since: 2,
+  },
+  {
+    path: 'state.laserWarnings[].id',
+    type: 'string',
+    desc: '激光预警唯一标识符。',
+    since: 2,
+  },
+  {
+    path: 'state.laserWarnings[].ownerId',
+    type: 'string',
+    desc: '正在蓄力发射该激光的坦克 ID。',
+    since: 2,
+  },
+  {
+    path: 'state.laserWarnings[].isMine',
+    type: 'boolean',
+    desc: '是否为己方正在蓄力的激光预警。',
+    since: 2,
+  },
+  {
+    path: 'state.laserWarnings[].points',
+    type: 'Array<{ x: number, y: number }>',
+    desc: '已锁定的激光折线顶点序列（固定 4 次反射 / 5 段折线 / 6 个顶点，无限射程贯穿全场）。',
+    since: 2,
+  },
+  {
+    path: 'state.laserWarnings[].bounces',
+    type: 'number',
+    desc: '该条锁定激光光路的实际墙壁折射次数（0..4）。',
+    since: 2,
+  },
+  {
+    path: 'state.laserWarnings[].ticksRemaining',
+    type: 'number',
+    desc: '距离主光束正式激发的剩余蓄力帧数（降为 0 时激发）。',
+    since: 2,
+  },
+  {
+    path: 'state.laserWarnings[].totalChargeTicks',
+    type: 'number',
+    desc: '本次激光蓄力的总预警帧数（默认 15 tick = 0.25s）。',
+    since: 2,
   },
   {
     path: 'state.map',
@@ -560,7 +694,7 @@ export const STATE_SCHEMA = Object.freeze([
   {
     path: 'state.map.walls',
     type: 'Array<{ id: string, x1: number, y1: number, x2: number, y2: number, boundary: boolean }>',
-    desc: '所有外围边界墙与内部障碍墙线段集合，每条包含端点 (x1, y1)-(x2, y2)、id 与 boundary 标志。',
+    desc: '所有外围边界墙与内部障碍墙线段集合（单局内只读不变）。',
     since: 1,
   },
   {
@@ -745,6 +879,20 @@ export const UTILS_SPEC = Object.freeze([
     since: 2,
   },
   {
+    name: 'aimTurretToward',
+    signature: 'utils.aimTurretToward(me, targetAngle, extra?)',
+    returns: '{ throttle, turn, turretTurn, aimAngle, shoot, ...extra }',
+    desc: '保持车体静止，独立将炮塔平滑旋转瞄准目标世界角 targetAngle（自动输出 turretTurn 与 aimAngle）。',
+    since: 2,
+  },
+  {
+    name: 'driveAndAim',
+    signature: 'utils.driveAndAim(me, moveTarget, aimAngle, extra?)',
+    returns: '{ throttle, turn, turretTurn?, aimAngle?, shoot, ...extra }',
+    desc: '车炮分离核心动作合成器：moveTarget 可传路径点 { x, y } 或移动航向弧度（如闪避角），同时将独立炮塔锁定瞄准 aimAngle，轻松实现“边走位闪避、边锁敌开火”。',
+    since: 2,
+  },
+  {
     name: 'budgetLeft',
     signature: 'utils.budgetLeft()',
     returns: 'number',
@@ -769,14 +917,28 @@ export const ACTION_SCHEMA = Object.freeze([
     type: 'number',
     range: '[-1, 1]',
     defaultVal: 0,
-    desc: '转向角速度输入：按 rules.turnSpeed 旋转车体与炮管。',
+    desc: '车体转向角速度输入：按 rules.turnSpeed 旋转车体；若未提供 turretTurn/aimAngle，炮塔自动随车体同步旋转以兼容旧脚本。',
+  },
+  {
+    field: 'turretTurn',
+    type: 'number | null',
+    range: '可选，[-1, 1]',
+    defaultVal: 'null（随车体）',
+    desc: '独立炮塔角速度输入（陀螺仪世界角稳定）：传入数值（含 0）后炮塔脱离车体转向干扰，按 rules.turretTurnSpeed 独立旋转。',
+  },
+  {
+    field: 'aimAngle',
+    type: 'number | null',
+    range: '可选，(-PI, PI] 弧度',
+    defaultVal: 'null',
+    desc: '独立炮塔目标世界瞄准角：物理引擎每帧自动按最大 rules.turretTurnSpeed 角速度将炮塔平滑转向该角度（优先级高于 turretTurn）。',
   },
   {
     field: 'shoot',
     type: 'boolean',
     range: 'true | false',
     defaultVal: false,
-    desc: "是否尝试发射（常规弹/SCATTER/HOMING 需满足 me.ammo > 0 且 me.fireCooldown === 0；持有瞬时 LASER 时只需 me.fireCooldown === 0 且不消耗 ammo）。",
+    desc: "是否尝试发射（常规弹/SCATTER/HOMING 需满足 me.ammo > 0 且 me.fireCooldown === 0；持有 LASER 或 BREACHER 时只需 me.fireCooldown === 0 且不消耗 ammo；处于激光蓄力期间不可开火；开火会立即解除 CLOAK 隐身）。",
   },
   {
     field: 'taunt',
@@ -806,7 +968,7 @@ export const PITFALLS = Object.freeze([
   {
     id: 'close_wall_fire',
     title: '贴墙盲射造成瞬间回弹自伤或废弹',
-    desc: '炮口紧贴墙体垂直或大角度面向墙面（wallDistance(me, me.angle, map) < 28）开火，弹丸会在极短时间内反复折返，极易在免疫期结束后反杀自己或白白占满 maxAmmo 槽位。',
+    desc: '炮口紧贴墙体垂直或大角度面向墙面（wallDistance(me, me.turretAngle, map) < 28）开火，弹丸会在极短时间内反复折返，极易在免疫期结束后反杀自己或白白占满 maxAmmo 槽位。',
   },
   {
     id: 'corner_stuck_steering',
@@ -815,13 +977,13 @@ export const PITFALLS = Object.freeze([
   },
   {
     id: 'tick_budget_overrun',
-    title: '超出单帧 5ms 预算触发过热熔断',
-    desc: '主机每帧预算默认 5ms，连续超时 10 次会被判定 overheated 并永久停摆本局！禁止在每帧做多层嵌套或高密度射线暴力扫描；在耗时折射/路径分支前务必检查 utils.budgetLeft() > 1.2。',
+    title: '超出单帧 10ms 预算触发过热熔断',
+    desc: '主机每帧预算默认 10ms，连续超时 10 次会被判定 overheated 并永久停摆本局！禁止在每帧做多层嵌套或高密度射线暴力扫描；在耗时折射/路径分支前务必检查 utils.budgetLeft() > 1.2。',
   },
   {
     id: 'special_weapon_ballistics',
-    title: '7 类特殊道具与瞬时 4 跳激光自伤陷阱',
-    desc: 'LASER 为瞬时 4 跳穿透折射激光束（laserBounces = 4，最多 5 段折线）：第 0 段跳过自己，但第 1~4 折射段若折返穿过自身会立刻自杀！开火前请用 traceRayBounces(..., { maxBounces: 4 }) 检查折返路径。SCATTER 一次射出 ±0.18 rad 三连散弹，贴墙慎用；HOMING 以 0.88× 弹速发射并按 2.35 rad/s 自动追踪最近敌方（最多 3 跳）；OVERDRIVE 持续 300 tick（移速 ×1.45、转向 ×1.35、冷却 ×0.6）；EMP 拾取瞬间清除 165px 内敌弹与敌雷并令敌方武器卡顿 45 tick。',
+    title: '10 类战术道具与 4 跳无限射程蓄力激光/破甲高爆弹/隐身/斥力脉冲陷阱',
+    desc: 'LASER 为 4 跳无限射程蓄力穿透激光（5 段折线 / 6 个顶点），15 tick 预警期间定身并公布于 state.laserWarnings，第 1~4 段折返自身会自杀；BREACHER 为 440px/s 破甲高爆弹（1 跳，0 弹药消耗），命中坦克或二次撞墙触发 46px 范围致命爆破（护盾可抵挡，近距离引爆慎防自伤）；SCATTER 为 ±0.18 rad 三连散弹；HOMING 以 0.88× 弹速追踪非隐身敌方；AMMO_BOX 瞬回满弹、清零冷却并赐予 5s 冷却减半；CLOAK 隐身 4.5s（115px 外敌方不可见，开火即破隐）；SHOCKWAVE 瞬间弹反 155px 内敌弹并震退敌方；OVERDRIVE 过载 5s；EMP 清除 165px 内敌弹、打断激光蓄力并干扰敌方 45 tick。',
   },
   {
     id: 'sudden_death_zone',
@@ -836,8 +998,13 @@ export const PITFALLS = Object.freeze([
 export const STRATEGY_TIPS = Object.freeze([
   {
     id: 'threat_eval_and_safe_evade',
-    title: '基于 threatAt 的精确闪避与落点复核',
-    desc: '先用 utils.threatAt(me, bullets, map, { horizonTicks: 38, radius: me.radius + 4, selfId: me.id, tps: rules.tps }) 检测即刻威胁（涵盖反弹弹与可伤己子弹），再对多个候选方位微步终点调用 threatAt 复核，选出既不撞墙、不踩雷又能脱离弹线的路径。',
+    title: '基于 threatAt 与 laserWarnings 的精确闪避与反打',
+    desc: '先用 utils.threatAt(me, bullets, map, { horizonTicks: 38, radius: me.radius + 4, selfId: me.id, tps: rules.tps }) 检测即刻子弹威胁，同时遍历 state.laserWarnings 检查己方是否落在敌方锁定红线（或己方第 1~4 折射段）的 (me.radius + laserHitRadius + 6) 危险带内，垂直于预警线段瞬时横移/倒车撤离；当发现 enemy.laserChargeTicks > 0 时，对方正处于定身硬直，可先脱离红线再直接反手狙杀或冲刺 EMP 打断。',
+  },
+  {
+    id: 'independent_turret_kiting',
+    title: '独立炮塔行进间射击与边躲弹边反杀',
+    desc: '炮塔与车体已解耦且具备陀螺稳定！切勿停在原地转车体瞄准——应使用 utils.driveAndAim(me, waypointOrEvadeAngle, shot.angle, { shoot })，让车体保持走位、拉扯、抢道具或躲避来弹，同时让独立炮塔持续跟踪瞄准敌方并检测 |angleDiff(me.turretAngle, shot.angle)| < 0.085 精准开火！',
   },
   {
     id: 'lead_plus_bounce_combo',
@@ -846,18 +1013,18 @@ export const STRATEGY_TIPS = Object.freeze([
   },
   {
     id: 'distance_field_control',
-    title: 'mazeDistanceField 全图估值与 7 类能量箱抢夺',
-    desc: '每帧只需一次 utils.mazeDistanceField(me, map) 即可 O(1) 读取到每个敌人的真实迷宫步数、缩圈安全格中心以及 SHIELD / LASER / HOMING / OVERDRIVE / EMP / SCATTER / MINE 能量箱距离。持有 LASER 时可直接用 traceRayBounces(..., { maxBounces: rules.laserBounces || 4 }) 搜索 0~4 跳瞬时穿墙秒杀线（并确认第 1~4 段不经过自身）；弹幕密集时优先冲刺拾取 EMP 瞬间清场并反手压制。',
+    title: 'mazeDistanceField 全图估值与 10 类战术能量箱抢夺',
+    desc: '每帧只需一次 utils.mazeDistanceField(me, map) 即可 O(1) 读取到每个敌人的真实迷宫步数、缩圈安全格中心以及 SHIELD / LASER / BREACHER / OVERDRIVE / SHOCKWAVE / AMMO_BOX / CLOAK / HOMING / EMP / SCATTER 10 类能量箱距离。被弹幕围攻时抢夺 SHOCKWAVE 可瞬间弹反敌弹反杀，缺弹或连战时抢 AMMO_BOX 可 5 秒火力全开，抢到 BREACHER 可凭借 46px 范围高爆弹强杀拐角与残敌！',
   },
   {
     id: 'team_clash_coordination',
     title: '多阵营团战（team_clash，2~6 阵营）协同与混战决策',
-    desc: '在 team_clash 中，state.me.team 可能为 red/blue/gold/green/purple/orange 之一，严禁硬编码只认红蓝；state.enemies 已自动排除同阵营友军，state.allies 提供存活友军坐标与姿态。己方子弹、4 跳激光、地雷与 EMP 均不会误伤友军；在 3~6 阵营大混战中，可结合 enemies[i].team 识别第三方互殴态势，优先集火孤立敌人或侧翼收割。',
+    desc: '在 team_clash 中，state.me.team 可能为 red/blue/gold/green/purple/orange 之一，严禁硬编码只认红蓝；state.enemies 已自动排除同阵营友军，state.allies 提供存活友军坐标与姿态。己方子弹、4 跳蓄力激光与 EMP 均不会误伤友军；在 3~6 阵营大混战中，可结合 enemies[i].team 识别第三方互殴态势，优先集火孤立或正在蓄力硬直的敌人。',
   },
   {
     id: 'diverse_map_adaptation',
-    title: '多地形战场自适应（开阔广场 / 对称堡垒 / 折光长廊）',
-    desc: '战场地形不限于传统狭窄迷宫，还包含十字竞技场、对称堡垒、矩阵柱阵、折光长廊与开阔乱斗。切勿假设永远隔墙贴脸：在开阔视线区优先使用 leadShot 提前量并保持横向蛇皮机动防远程偷袭；在长廊与柱阵区重点利用 findBounceShot 与 4 跳 LASER 打盲角折杀。',
+    title: '6 大经典 2D 战术迷宫自适应（经典 / 十字 / 堡垒 / 柱阵 / 长廊 / 乱斗）',
+    desc: '战场包含 6 种 100% 全连通 2D 地形：经典迷宫（classic）、十字竞技场（crossfire）、对称堡垒（fortress）、矩阵柱阵（pillars）、折光长廊（corridors）与开阔乱斗（open_brawl）。切勿假设永远隔墙贴脸：在十字竞技场与开阔乱斗优先使用 leadShot 提前量并保持横向机动；在经典迷宫、矩阵柱阵与折光长廊充分利用墙体角度触发 findBounceShot 与 4 跳无限射程蓄力 LASER 盲狙封锁！',
   },
   {
     id: 'ammo_and_budget_discipline',

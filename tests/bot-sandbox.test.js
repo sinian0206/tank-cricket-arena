@@ -51,9 +51,10 @@ function createSampleState(overrides = {}) {
         alive: true,
       },
     ],
+    allies: [],
     bullets: [],
     powerups: [],
-    mines: [],
+    laserWarnings: [],
     map: {
       cols,
       rows,
@@ -461,7 +462,7 @@ test('VM sandbox supports all v2 utils, finite budgetLeft, non-enumerable __begi
   assert.equal(res.ok, true, res.error);
   assert.equal(res.throttle, 0.85);
   assert.equal(res.shoot, true);
-  assert.equal(res.taunt, 'v2ok:25');
+  assert.equal(res.taunt, 'v2ok:27');
 });
 
 async function loadLocalWorkerHarness() {
@@ -503,13 +504,13 @@ async function loadLocalWorkerHarness() {
 test('local-sandbox-worker.js E2E attaches botTelemetry, rules, and result.statsByBot[*].deathCause on finished frame', async () => {
   const worker = await loadLocalWorkerHarness();
   try {
-    // Draft bot verifies v2 utils + __beginTick(5), then fires continuously to trigger combat/deathCause or bout end.
+    // Draft bot verifies v2 utils + __beginTick(10), then fires continuously to trigger combat/deathCause or bout end.
     const scoutCode = `
       function onTick(state, memory, utils) {
         if (utils.API_VERSION !== 2) throw new Error('API_VERSION mismatch');
         if (Object.keys(utils).includes('__beginTick')) throw new Error('__beginTick must be non-enumerable');
         const left = utils.budgetLeft();
-        if (!Number.isFinite(left) || left < 0 || left > 5.5) throw new Error('bad budgetLeft: ' + left);
+        if (!Number.isFinite(left) || left < 0 || left > 10.5) throw new Error('bad budgetLeft: ' + left);
         if (!state.rules || state.rules.apiVersion !== 2) throw new Error('missing state.rules');
         const foe = utils.nearest(state.me, state.enemies);
         if (!foe) return { throttle: 0, turn: 0, shoot: false };
@@ -686,4 +687,49 @@ test('local-sandbox-worker.js E2E records runtime errors in botTelemetry and exe
   } finally {
     worker.restore();
   }
+});
+
+test('server VM sandbox preserves independent turretTurn and aimAngle across runTick and runBatchTicks', async (t) => {
+  const sandbox = createBotSandbox({ tickBudgetMs: 8 });
+  t.after(async () => sandbox.close());
+
+  const turretBotCode = `
+    function onTick(state, memory, utils) {
+      if (state.tick === 2) {
+        return {
+          throttle: 0.6,
+          turn: 0.5,
+          turretTurn: -0.75,
+          aimAngle: 1.25,
+          shoot: true,
+        };
+      }
+      // Legacy hull-coupled action omits turret fields -> must normalize to null.
+      return { throttle: 1, turn: -0.4, shoot: false };
+    }
+  `;
+
+  const val = await sandbox.validateBotSource(turretBotCode);
+  assert.equal(val.ok, true);
+
+  const reg = await sandbox.registerBot('turret-bot', turretBotCode);
+  assert.equal(reg.ok, true);
+
+  const stateWithTurret = createSampleState({ tick: 2 });
+  const res1 = await sandbox.runTick('turret-bot', stateWithTurret);
+  assert.equal(res1.ok, true);
+  assert.equal(res1.turretTurn, -0.75);
+  assert.ok(Math.abs(res1.aimAngle - 1.25) < 1e-6);
+  assert.equal(res1.action.turretTurn, -0.75);
+  assert.ok(Math.abs(res1.action.aimAngle - 1.25) < 1e-6);
+
+  const batch = await sandbox.runBatchTicks([
+    { botId: 'turret-bot', state: createSampleState({ tick: 4 }) },
+  ]);
+  assert.equal(batch.length, 1);
+  assert.equal(batch[0].ok, true);
+  assert.equal(batch[0].turretTurn, null);
+  assert.equal(batch[0].aimAngle, null);
+  assert.equal(batch[0].action.turretTurn, null);
+  assert.equal(batch[0].action.aimAngle, null);
 });

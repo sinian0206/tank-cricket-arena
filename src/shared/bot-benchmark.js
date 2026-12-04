@@ -214,7 +214,7 @@ export function runBotBenchmark(options = {}) {
     seeds = 8,
     mazeScale,
     config = {},
-    tickBudgetMs = 5,
+    tickBudgetMs = 10,
     onProgress = null,
   } = options || {};
 
@@ -238,7 +238,7 @@ export function runBotBenchmark(options = {}) {
 
   const budget = Number.isFinite(Number(tickBudgetMs)) && Number(tickBudgetMs) > 0
     ? Number(tickBudgetMs)
-    : 5;
+    : 10;
 
   const candidateId =
     typeof candidate.id === 'string' && candidate.id.trim()

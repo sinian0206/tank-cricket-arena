@@ -82,11 +82,27 @@ describe('bot-api-spec single-source parity', () => {
       assert.ok(RULES_DOC[key].desc.length > 0);
     }
 
+    assert.equal(runtimeRuleKeys.size, 36, 'Expected exact 36 public rule keys');
+    assert.equal(publicRules.turretTurnSpeed, 5.4);
     assert.equal(publicRules.laserBounces, 4);
+    assert.equal(publicRules.laserChargeTicks, 15);
+    assert.equal(publicRules.laserCooldownTicks, 30);
+    assert.equal(publicRules.laserMaxRange, null);
+    assert.equal(publicRules.laserHitRadius, 2);
     assert.equal(publicRules.overdriveTicks, 300);
     assert.equal(publicRules.overdriveSpeedMultiplier, 1.45);
     assert.equal(publicRules.empRadius, 165);
     assert.equal(publicRules.homingTurnRate, 2.35);
+    assert.equal(publicRules.ammoBoostTicks, 300);
+    assert.equal(publicRules.cloakTicks, 270);
+    assert.equal(publicRules.cloakRevealRadius, 115);
+    assert.equal(publicRules.shockwaveRadius, 155);
+    assert.equal(publicRules.breacherSpeed, 440);
+    assert.equal(publicRules.breacherBlastRadius, 46);
+    assert.equal('lightningStunTicks' in publicRules, false);
+    assert.equal('mineArmTicks' in publicRules, false);
+    assert.equal('mineTriggerRadius' in publicRules, false);
+    assert.equal('mineVisibleRadius' in publicRules, false);
   });
 
   it('documents every live public state field returned by getPublicStateForBot in STATE_SCHEMA', () => {
@@ -127,6 +143,13 @@ describe('bot-api-spec single-source parity', () => {
     for (const mapKey of Object.keys(st.map)) {
       assert.ok(schemaPaths.has(`state.map.${mapKey}`), `Missing state.map.${mapKey} in STATE_SCHEMA`);
     }
+    assert.equal(schemaPaths.has('state.mines'), false, 'Removed state.mines must not exist in STATE_SCHEMA');
+    assert.equal(schemaPaths.has('state.weather'), false, 'Removed state.weather must not exist in STATE_SCHEMA');
+    assert.equal(schemaPaths.has('state.destroyedWallIds'), false, 'Removed state.destroyedWallIds must not exist in STATE_SCHEMA');
+    assert.equal(schemaPaths.has('state.damagedWalls'), false, 'Removed state.damagedWalls must not exist in STATE_SCHEMA');
+    assert.equal(schemaPaths.has('state.map.solidCells'), false, 'Removed state.map.solidCells must not exist in STATE_SCHEMA');
+    assert.equal(schemaPaths.has('state.me.stunTicks'), false, 'Removed state.me.stunTicks must not exist in STATE_SCHEMA');
+    assert.equal(schemaPaths.has('state.me.surfaceZone'), false, 'Removed state.me.surfaceZone must not exist in STATE_SCHEMA');
 
     assert.ok(ACTION_SCHEMA.length >= 5);
     assert.ok(PITFALLS.length >= 5);
@@ -153,8 +176,33 @@ describe('buildAiPromptText, starter templates, and v2 reference strategy benchm
         `Prompt must document rule ${ruleKey}`
       );
     }
-    for (const token of ['OVERDRIVE', 'HOMING', 'EMP', 'state.allies', 'team_clash']) {
-      assert.ok(defaultPrompt.includes(token), `Prompt must document Wave 6 feature ${token}`);
+    for (const token of [
+      'OVERDRIVE',
+      'HOMING',
+      'EMP',
+      'AMMO_BOX',
+      'CLOAK',
+      'SHOCKWAVE',
+      'BREACHER',
+      'state.allies',
+      'state.laserWarnings',
+      'team_clash',
+    ]) {
+      assert.ok(defaultPrompt.includes(token), `Prompt must document feature ${token}`);
+    }
+    for (const removedToken of [
+      'state.mines',
+      'mineArmTicks',
+      'mineTriggerRadius',
+      'mineVisibleRadius',
+      "'MINE'",
+      'state.weather',
+      'state.destroyedWallIds',
+      'state.damagedWalls',
+      'state.map.solidCells',
+      'lightningStunTicks',
+    ]) {
+      assert.equal(defaultPrompt.includes(removedToken), false, `Prompt must not reference removed API ${removedToken}`);
     }
 
     const customPrompt = buildAiPromptText({ rules: { maxAmmo: 8, maxBounces: 9 } });

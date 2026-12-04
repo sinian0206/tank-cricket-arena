@@ -1,5 +1,5 @@
 /**
- * @fileoverview Post-bout telemetry analyzer, 12-rule diagnostic insight engine,
+ * @fileoverview Post-bout telemetry analyzer, 11-rule diagnostic insight engine,
  * and Markdown AI feedback formatter for Bot API v2.
  */
 
@@ -168,13 +168,12 @@ function buildHeadline({ focusName, outcome, placement, kills, accuracy, surviva
   let causeTag = `存活 ${survivalSec.toFixed(1)}s`;
   if (deathCause) {
     if (deathCause.selfKill) {
-      causeTag = deathCause.cause === 'mine' ? '踩中自雷自尽' : '反弹自杀';
+      causeTag = '反弹自杀';
     } else if (deathCause.cause === 'sudden_death') {
       causeTag = '绝杀电网淘汰';
-    } else if (deathCause.cause === 'mine') {
-      causeTag = deathCause.killerName
-        ? `踩中 ${deathCause.killerName} 的地雷`
-        : '触发地雷阵亡';
+    } else if (deathCause.weapon === 'BREACHER') {
+      const killer = deathCause.killerName || '对手';
+      causeTag = `被 ${killer} 破甲高爆弹轰毁`;
     } else if ((deathCause.bounces || 0) >= 1) {
       const killer = deathCause.killerName || '对手';
       causeTag = `被 ${killer} ${deathCause.bounces} 跳折射击杀`;
@@ -204,7 +203,7 @@ function collectInsights({
     insights.push({
       severity: 'critical',
       code: 'SELF_KILL',
-      message: `发生 ${count} 次自杀（己方反弹弹道回流或踩中自雷），不仅出局还会倒扣 1 分。`,
+      message: `发生 ${count} 次自杀（己方反弹弹道回流命中自身），不仅出局还会倒扣 1 分。`,
       suggestion:
         '开火前使用 utils.simulateBullet(state.me, angle, state.map, { speed: state.rules.bulletSpeed, maxBounces: state.rules.maxBounces, lifetimeTicks: state.rules.bulletLifetimeTicks }) 检查前段弹道是否折返命中自身；对 utils.leadShot / utils.findBounceShot 开启 { avoidSelfHit: true }，并结合 state.bullets[i].canHitOwner 规避已过免疫期的己方流弹。',
     });
@@ -228,14 +227,6 @@ function collectInsights({
         message: `被敌方直射炮火命中阵亡${killerSuffix}，在开阔通道暴露或对枪走位偏慢。`,
         suggestion:
           '保持调用 utils.threatAt(state.me, state.bullets, state.map, { horizonTicks: 40, selfId: state.me.id }) 横向闪避来弹，结合 utils.wallDistance 控制与墙体的安全夹角，并用 utils.leadShot 预判敌方移动提前压制。',
-      });
-    } else if (deathCause.cause === 'mine') {
-      insights.push({
-        severity: 'warn',
-        code: 'DIED_TO_MINE',
-        message: '触发场上已武装地雷阵亡，在狭窄走廊或抢夺能量箱时未绕开可见地雷警戒圈。',
-        suggestion:
-          '遍历 state.mines（敌方地雷在 state.rules.mineVisibleRadius=95px 内可见），当 utils.distance(state.me, mine) < state.rules.mineTriggerRadius + 32 时立刻转向避让，并使用 utils.findPath 规划替代通道。',
       });
     } else if (deathCause.cause === 'sudden_death') {
       insights.push({
@@ -322,7 +313,7 @@ function collectInsights({
       code: 'BENCH_LOW_WIN_RATE',
       message: `${benchmarkSummary.rounds} 局基准测试胜率仅 ${(benchmarkSummary.winRate * 100).toFixed(1)}%（综合评分 ${benchmarkSummary.score.toFixed(1)}/100），面对内置助教阵容稳定性不足。`,
       suggestion:
-        '重构决策优先级：最高优先级用 utils.threatAt 躲弹并规避地雷，其次用 utils.mazeDistanceField 争夺护盾/激光箱与缩圈安全点，进攻端统一使用 utils.leadShot + utils.findBounceShot 提升击杀转换率。',
+        '重构决策优先级：最高优先级用 utils.threatAt 与 state.laserWarnings 躲避来弹和激光预警，其次用 utils.mazeDistanceField 争夺护盾/激光/过载箱与缩圈安全点，进攻端统一使用 utils.leadShot + utils.findBounceShot 提升击杀转换率。',
     });
   }
 
@@ -394,7 +385,7 @@ export function buildBattleReport({
   const focusName = focusStats.name || resolvedFocusId;
 
   const tps = Number(rules?.tps) > 0 ? Number(rules.tps) : 60;
-  const tickBudgetMs = Number(rules?.tickBudgetMs) > 0 ? Number(rules.tickBudgetMs) : 5;
+  const tickBudgetMs = Number(rules?.tickBudgetMs) > 0 ? Number(rules.tickBudgetMs) : 10;
   const fallbackPlacements = computeFallbackPlacements(statsEntries, safeResult.winnerId);
 
   const perBot = statsEntries
@@ -516,7 +507,6 @@ function formatDeathCauseLine(deathCause) {
   }
   const causeLabels = {
     bullet: '炮弹命中',
-    mine: '触发地雷',
     sudden_death: '绝杀电网',
   };
   const causeText = causeLabels[deathCause.cause] || String(deathCause.cause || '未知');

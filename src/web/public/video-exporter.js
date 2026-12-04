@@ -59,12 +59,12 @@ const MIME_CANDIDATES_VIDEO_ONLY = Object.freeze([
 ]);
 
 const FACTION_LABELS = Object.freeze({
-  red: { name: '红队', short: '红', color: '#dc2626' },
-  blue: { name: '蓝队', short: '蓝', color: '#2563eb' },
-  gold: { name: '金队', short: '金', color: '#d97706' },
-  green: { name: '绿队', short: '绿', color: '#059669' },
-  purple: { name: '紫队', short: '紫', color: '#7c3aed' },
-  orange: { name: '橙队', short: '橙', color: '#ea580c' },
+  red: { name: '红队', short: '红', color: '#c93424' },
+  blue: { name: '蓝队', short: '蓝', color: '#235789' },
+  gold: { name: '金队', short: '金', color: '#b87314' },
+  green: { name: '绿队', short: '绿', color: '#2f6f4e' },
+  purple: { name: '紫队', short: '紫', color: '#6b4984' },
+  orange: { name: '橙队', short: '橙', color: '#c85a17' },
 });
 
 const AWARD_TITLES = Object.freeze({
@@ -194,67 +194,74 @@ function drawRoundedRectPath(ctx, x, y, w, h, r) {
 function drawVideoBroadcastHud(ctx, width, height, replayPkg, snap, opts = {}) {
   if (opts.nameOnly) return;
   const scale = width / 1920;
-  const pad = Math.round(22 * scale);
-  const barH = Math.round(44 * scale);
+  const topBandH = Math.round(height * 0.068);
+  const padX = Math.round(28 * scale);
 
   ctx.save();
   ctx.setTransform(1, 0, 0, 1, 0, 0);
 
-  // Top-left match title + remaining clock pill
-  const label = String(replayPkg?.matchLabel || '电子斗蛐蛐 · 高清战役录像').slice(0, 44);
+  // Dedicated unobstructed architectural top bar sitting OUTSIDE the rendered map area
+  ctx.fillStyle = '#f5f1e7';
+  ctx.fillRect(0, 0, width, topBandH);
+  ctx.fillStyle = '#cfc7b8';
+  ctx.fillRect(0, topBandH - Math.max(1, Math.round(1.5 * scale)), width, Math.max(1, Math.round(1.5 * scale)));
+
+  // Small vermilion Bauhaus registration mark
+  ctx.fillStyle = '#c93424';
+  ctx.fillRect(padX, Math.round(topBandH * 0.28), Math.round(6 * scale), Math.round(topBandH * 0.44));
+
+  const label = String(replayPkg?.matchLabel || '电子斗蛐蛐 · 战术桌面录像').slice(0, 44);
   const clockText = formatClock(snap?.timeRemaining ?? 0);
   const mutatorText = replayPkg?.activeMutator?.name
     ? `${replayPkg.activeMutator.icon || ''} ${replayPkg.activeMutator.name}`.trim()
     : '';
 
-  ctx.font = `700 ${Math.round(18 * scale)}px "Microsoft YaHei UI", system-ui, sans-serif`;
-  const titleW = ctx.measureText(label).width;
-  ctx.font = `800 ${Math.round(18 * scale)}px "Cascadia Code", Consolas, monospace`;
-  const clockW = ctx.measureText(clockText).width;
-  const pillW = Math.min(width * 0.48, Math.round(titleW + clockW + 64 * scale));
-
-  drawRoundedRectPath(ctx, pad, pad, pillW, barH, 10 * scale);
-  ctx.fillStyle = 'rgba(11, 14, 20, 0.84)';
-  ctx.fill();
-  ctx.strokeStyle = 'rgba(148, 163, 184, 0.34)';
-  ctx.lineWidth = Math.max(1, 1.5 * scale);
-  ctx.stroke();
-
-  ctx.fillStyle = '#f8fafc';
   ctx.textBaseline = 'middle';
   ctx.textAlign = 'left';
-  ctx.font = `700 ${Math.round(18 * scale)}px "Microsoft YaHei UI", system-ui, sans-serif`;
-  ctx.fillText(label, pad + 18 * scale, pad + barH * 0.5, pillW - clockW - 50 * scale);
+  ctx.fillStyle = '#191b1e';
+  ctx.font = `700 ${Math.round(20 * scale)}px "Microsoft YaHei UI", system-ui, sans-serif`;
+  const titleX = padX + Math.round(16 * scale);
+  ctx.fillText(label, titleX, topBandH * 0.5, width * 0.34);
+  const titleW = Math.min(width * 0.34, ctx.measureText(label).width);
 
-  ctx.fillStyle = snap?.suddenDeathRect?.active ? '#fb7185' : '#38bdf8';
-  ctx.textAlign = 'right';
+  // Crisp monospace clock capsule
   ctx.font = `800 ${Math.round(18 * scale)}px "Cascadia Code", Consolas, monospace`;
-  ctx.fillText(clockText, pad + pillW - 18 * scale, pad + barH * 0.5);
+  const clockW = Math.round(ctx.measureText(clockText).width + 24 * scale);
+  const clockH = Math.round(34 * scale);
+  const clockX = titleX + titleW + Math.round(18 * scale);
+  const clockY = Math.round((topBandH - clockH) * 0.5);
+  drawRoundedRectPath(ctx, clockX, clockY, clockW, clockH, 6 * scale);
+  ctx.fillStyle = snap?.suddenDeathRect?.active ? '#c93424' : '#191b1e';
+  ctx.fill();
+  ctx.fillStyle = '#f7f4ec';
+  ctx.textAlign = 'center';
+  ctx.fillText(clockText, clockX + clockW * 0.5, topBandH * 0.5);
 
   if (mutatorText) {
     ctx.font = `700 ${Math.round(15 * scale)}px "Microsoft YaHei UI", system-ui, sans-serif`;
-    const mw = ctx.measureText(mutatorText).width + 28 * scale;
-    const mx = pad + pillW + 10 * scale;
+    const mw = Math.round(ctx.measureText(mutatorText).width + 24 * scale);
+    const mx = clockX + clockW + Math.round(12 * scale);
     if (mx + mw < width * 0.62) {
-      drawRoundedRectPath(ctx, mx, pad + 4 * scale, mw, barH - 8 * scale, 8 * scale);
-      ctx.fillStyle = 'rgba(20, 26, 38, 0.86)';
+      drawRoundedRectPath(ctx, mx, clockY + 2 * scale, mw, clockH - 4 * scale, 6 * scale);
+      ctx.fillStyle = '#efeae0';
       ctx.fill();
-      ctx.strokeStyle = 'rgba(245, 158, 11, 0.55)';
-      ctx.lineWidth = Math.max(1, 1.2 * scale);
+      ctx.strokeStyle = '#b87314';
+      ctx.lineWidth = Math.max(1, 1.3 * scale);
       ctx.stroke();
-      ctx.fillStyle = '#fde68a';
+      ctx.fillStyle = '#8a5308';
       ctx.textAlign = 'center';
-      ctx.fillText(mutatorText, mx + mw * 0.5, pad + barH * 0.5);
+      ctx.fillText(mutatorText, mx + mw * 0.5, topBandH * 0.5);
     }
   }
 
-  // Top-right compact alive roster strip (up to 6 chips for clean non-cluttered readability)
+  // Right side of the dedicated top bar: compact combatant roster chips
   const tanks = Array.isArray(snap?.tanks) ? snap.tanks : [];
   if (tanks.length > 0 && tanks.length <= 10) {
-    const chipH = Math.round(34 * scale);
+    const chipH = Math.round(32 * scale);
     const chipGap = Math.round(8 * scale);
+    const chipY = Math.round((topBandH - chipH) * 0.5);
     ctx.font = `700 ${Math.round(14 * scale)}px "Microsoft YaHei UI", system-ui, sans-serif`;
-    let cursorX = width - pad;
+    let cursorX = width - padX;
     const maxShow = Math.min(tanks.length, 6);
     for (let i = maxShow - 1; i >= 0; i -= 1) {
       const t = tanks[i];
@@ -262,60 +269,47 @@ function drawVideoBroadcastHud(ctx, width, height, replayPkg, snap, opts = {}) {
       const prefix = fMeta ? `[${fMeta.short}] ` : '';
       const txt = `${prefix}${String(t.name || '坦克').slice(0, 10)}`;
       const tw = ctx.measureText(txt).width;
-      const chipW = Math.round(tw + 38 * scale);
+      const chipW = Math.round(tw + 36 * scale);
       const cx = cursorX - chipW;
-      if (cx < width * 0.54) break;
+      if (cx < width * 0.56) break;
 
-      ctx.globalAlpha = t.alive === false ? 0.42 : 0.94;
-      drawRoundedRectPath(ctx, cx, pad + 5 * scale, chipW, chipH, 8 * scale);
-      ctx.fillStyle = 'rgba(11, 14, 20, 0.82)';
+      ctx.globalAlpha = t.alive === false ? 0.42 : 1;
+      drawRoundedRectPath(ctx, cx, chipY, chipW, chipH, 6 * scale);
+      ctx.fillStyle = '#ebe6dc';
       ctx.fill();
-      ctx.strokeStyle = fMeta ? fMeta.color : 'rgba(148, 163, 184, 0.28)';
+      ctx.strokeStyle = fMeta ? fMeta.color : '#c2b9a8';
       ctx.lineWidth = Math.max(1, 1.2 * scale);
       ctx.stroke();
 
       ctx.beginPath();
-      ctx.arc(cx + 15 * scale, pad + 5 * scale + chipH * 0.5, 5.2 * scale, 0, Math.PI * 2);
-      ctx.fillStyle = t.color || '#38bdf8';
+      ctx.arc(cx + 14 * scale, chipY + chipH * 0.5, 4.8 * scale, 0, Math.PI * 2);
+      ctx.fillStyle = t.color || '#c93424';
       ctx.fill();
 
-      ctx.fillStyle = '#f1f5f9';
+      ctx.fillStyle = '#191b1e';
       ctx.textAlign = 'left';
-      ctx.fillText(txt, cx + 26 * scale, pad + 5 * scale + chipH * 0.5);
+      ctx.fillText(txt, cx + 24 * scale, chipY + chipH * 0.5);
       cursorX = cx - chipGap;
     }
     ctx.globalAlpha = 1;
   }
 
-  // Subtle Bullet-Time or Sudden-Death indicator at bottom center
-  if (snap?.bulletTimeActive) {
-    const btText = 'BULLET TIME · 0.25x';
-    ctx.font = `800 ${Math.round(16 * scale)}px "Cascadia Code", Consolas, monospace`;
-    const bw = ctx.measureText(btText).width + 36 * scale;
-    const bh = Math.round(36 * scale);
-    drawRoundedRectPath(ctx, (width - bw) * 0.5, height - pad - bh, bw, bh, 999);
-    ctx.fillStyle = 'rgba(15, 23, 42, 0.9)';
-    ctx.fill();
-    ctx.strokeStyle = '#f59e0b';
-    ctx.lineWidth = Math.max(1.5, 1.8 * scale);
-    ctx.stroke();
-    ctx.fillStyle = '#fde68a';
-    ctx.textAlign = 'center';
-    ctx.fillText(btText, width * 0.5, height - pad - bh * 0.5);
-  } else if (snap?.suddenDeathRect?.active) {
-    const sdText = '⚡ 绝杀电网收缩中';
+  // Dedicated slim bottom status margin (OUTSIDE map) for Bullet-Time / Sudden-Death alerts
+  const bottomBandH = Math.round(height * 0.048);
+  if (snap?.bulletTimeActive || snap?.suddenDeathRect?.active) {
+    const isBt = Boolean(snap?.bulletTimeActive);
+    const text = isBt ? 'BULLET TIME · 0.25x 决胜慢放' : '绝杀边界收缩中 · 请尽快移回安全区';
     ctx.font = `700 ${Math.round(15 * scale)}px "Microsoft YaHei UI", system-ui, sans-serif`;
-    const sw = ctx.measureText(sdText).width + 34 * scale;
-    const sh = Math.round(34 * scale);
-    drawRoundedRectPath(ctx, (width - sw) * 0.5, height - pad - sh, sw, sh, 999);
-    ctx.fillStyle = 'rgba(127, 29, 29, 0.88)';
+    const bw = Math.round(ctx.measureText(text).width + 32 * scale);
+    const bh = Math.round(30 * scale);
+    const bx = (width - bw) * 0.5;
+    const by = height - bottomBandH + Math.round((bottomBandH - bh) * 0.5);
+    drawRoundedRectPath(ctx, bx, by, bw, bh, 6 * scale);
+    ctx.fillStyle = isBt ? '#191b1e' : '#c93424';
     ctx.fill();
-    ctx.strokeStyle = '#fb7185';
-    ctx.lineWidth = Math.max(1, 1.4 * scale);
-    ctx.stroke();
-    ctx.fillStyle = '#ffe4e6';
+    ctx.fillStyle = isBt ? '#f0c975' : '#fdfbf7';
     ctx.textAlign = 'center';
-    ctx.fillText(sdText, width * 0.5, height - pad - sh * 0.5);
+    ctx.fillText(text, width * 0.5, by + bh * 0.5);
   }
 
   ctx.restore();
@@ -363,34 +357,39 @@ function drawVictoryEndCard(ctx, width, height, replayPkg, fadeAlpha) {
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.globalAlpha = alpha;
 
-  // Dim backdrop softly
-  ctx.fillStyle = 'rgba(6, 9, 15, 0.56)';
+  // Warm charcoal dim backdrop
+  ctx.fillStyle = 'rgba(20, 21, 23, 0.54)';
   ctx.fillRect(0, 0, width, height);
 
   const cardW = Math.round(Math.min(width * 0.62, 920 * scale));
-  const cardH = Math.round((awardChips.length > 0 ? 270 : 185) * scale);
+  const cardH = Math.round((awardChips.length > 0 ? 276 : 192) * scale);
   const cx = (width - cardW) * 0.5;
   const cy = (height - cardH) * 0.5;
 
-  drawRoundedRectPath(ctx, cx, cy, cardW, cardH, 16 * scale);
-  ctx.fillStyle = 'rgba(15, 21, 32, 0.94)';
+  // Archival paper editorial plaque
+  drawRoundedRectPath(ctx, cx, cy, cardW, cardH, 12 * scale);
+  ctx.fillStyle = '#f7f4ec';
   ctx.fill();
-  ctx.strokeStyle = fMeta ? fMeta.color : 'rgba(56, 189, 248, 0.65)';
-  ctx.lineWidth = Math.max(1.5, 2 * scale);
+  ctx.strokeStyle = fMeta ? fMeta.color : '#191b1e';
+  ctx.lineWidth = Math.max(1.5, 2.2 * scale);
   ctx.stroke();
+
+  // Top vermilion Bauhaus accent bar
+  ctx.fillStyle = fMeta ? fMeta.color : '#c93424';
+  ctx.fillRect(cx + 32 * scale, cy + 16 * scale, 64 * scale, 4 * scale);
 
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
 
-  ctx.fillStyle = '#94a3b8';
-  ctx.font = `700 ${Math.round(16 * scale)}px "Microsoft YaHei UI", system-ui, sans-serif`;
+  ctx.fillStyle = '#5d5c58';
+  ctx.font = `700 ${Math.round(15 * scale)}px "Cascadia Code", Consolas, monospace`;
   ctx.fillText('MATCH RESULT · 战役结算', width * 0.5, cy + 44 * scale);
 
-  ctx.fillStyle = '#f8fafc';
+  ctx.fillStyle = '#191b1e';
   ctx.font = `800 ${Math.round(42 * scale)}px "Microsoft YaHei UI", system-ui, sans-serif`;
   ctx.fillText(headline, width * 0.5, cy + 102 * scale, cardW - 64 * scale);
 
-  ctx.fillStyle = '#cbd5e1';
+  ctx.fillStyle = '#5d5c58';
   ctx.font = `600 ${Math.round(19 * scale)}px "Microsoft YaHei UI", system-ui, sans-serif`;
   ctx.fillText(subline, width * 0.5, cy + 150 * scale, cardW - 64 * scale);
 
@@ -398,27 +397,27 @@ function drawVictoryEndCard(ctx, width, height, replayPkg, fadeAlpha) {
     const showCount = Math.min(4, awardChips.length);
     const gap = Math.round(14 * scale);
     const chipW = Math.round((cardW - 64 * scale - gap * (showCount - 1)) / showCount);
-    const chipH = Math.round(62 * scale);
+    const chipH = Math.round(64 * scale);
     const startX = cx + 32 * scale;
-    const chipY = cy + 184 * scale;
+    const chipY = cy + 186 * scale;
 
     for (let i = 0; i < showCount; i += 1) {
       const item = awardChips[i];
       const bx = startX + i * (chipW + gap);
-      drawRoundedRectPath(ctx, bx, chipY, chipW, chipH, 10 * scale);
-      ctx.fillStyle = 'rgba(26, 34, 49, 0.92)';
+      drawRoundedRectPath(ctx, bx, chipY, chipW, chipH, 8 * scale);
+      ctx.fillStyle = '#ebe6dc';
       ctx.fill();
-      ctx.strokeStyle = 'rgba(148, 163, 184, 0.28)';
+      ctx.strokeStyle = '#c8c0b1';
       ctx.lineWidth = Math.max(1, 1.2 * scale);
       ctx.stroke();
 
-      ctx.fillStyle = '#94a3b8';
+      ctx.fillStyle = '#5d5c58';
       ctx.font = `600 ${Math.round(13 * scale)}px "Microsoft YaHei UI", system-ui, sans-serif`;
       ctx.fillText(item.title, bx + chipW * 0.5, chipY + 21 * scale, chipW - 16 * scale);
 
-      ctx.fillStyle = '#f8fafc';
+      ctx.fillStyle = '#191b1e';
       ctx.font = `700 ${Math.round(16 * scale)}px "Microsoft YaHei UI", system-ui, sans-serif`;
-      ctx.fillText(item.winner, bx + chipW * 0.5, chipY + 44 * scale, chipW - 16 * scale);
+      ctx.fillText(item.winner, bx + chipW * 0.5, chipY + 45 * scale, chipW - 16 * scale);
     }
   }
 
@@ -514,9 +513,13 @@ export async function exportReplayToHdVideo(replayPkg, options = {}) {
       const ev = events[i];
       if (!ev) continue;
       if (ev.type === 'shoot') synth.playShoot(ev.weapon || 'NORMAL');
+      else if (ev.type === 'laser_charge') synth.playLaserCharge?.();
       else if (ev.type === 'wall_bounce' || ev.type === 'bounce') synth.playBounce(ev.bounces ?? 1);
       else if (ev.type === 'shield_break') synth.playShieldBreak();
-      else if (ev.type === 'mine_detonation' || ev.type === 'mine_explode') synth.playMineDetonation();
+      else if (ev.type === 'ammo_refill') synth.playAmmoPickup?.();
+      else if (ev.type === 'cloak_engage') synth.playCloak?.();
+      else if (ev.type === 'shockwave_pulse') synth.playShockwave?.();
+      else if (ev.type === 'breacher_blast') synth.playBreacherBlast?.();
       else if (ev.type === 'emp_pulse') synth.playEmpPulse();
       else if (ev.type === 'overdrive') synth.playOverdrive();
       else if (ev.type === 'kill' || ev.type === 'self_kill') synth.playExplosion();
@@ -528,7 +531,14 @@ export async function exportReplayToHdVideo(replayPkg, options = {}) {
   const renderer = createTacticalRenderer(exportCanvas, {
     fixedViewport: { width: preset.width, height: preset.height, dpr: 1 },
     showFpsHud: false,
-    padding: Math.round(preset.height * 0.055),
+    padding: options.nameOnly
+      ? Math.round(preset.height * 0.03)
+      : {
+          top: Math.round(preset.height * 0.082),
+          bottom: Math.round(preset.height * 0.06),
+          left: Math.round(preset.width * 0.024),
+          right: Math.round(preset.width * 0.024),
+        },
     onEvents: handleRendererEvents,
   });
 
@@ -828,3 +838,5 @@ export async function exportReplayToHdVideo(replayPkg, options = {}) {
     scheduleNextTick();
   });
 }
+
+export { exportReplayToHdVideo as exportReplayVideo };

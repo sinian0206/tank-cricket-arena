@@ -7,6 +7,10 @@ import {
   pickSpawnPoints,
   MAP_STYLES,
   MAP_THEMES,
+  VALID_MAP_STYLES,
+  VALID_MAP_THEMES,
+  resolveMapStyle,
+  resolveMapTheme,
 } from '../src/shared/maze.js';
 import { createArenaUtils } from '../src/shared/geometry-utils.js';
 import { createBoutSimulation, DEFAULT_SIM_CONFIG } from '../src/shared/simulation.js';
@@ -45,36 +49,25 @@ describe('prng', () => {
 });
 
 describe('maze generation and spawn selection', () => {
-  it('generates a 100% connected maze with intact outer perimeter and braid loops', () => {
-    const pureTree = generateMaze({ cols: 7, rows: 5, cellSize: 80, braidRatio: 0, seed: 42 });
-    const braided = generateMaze({ cols: 7, rows: 5, cellSize: 80, braidRatio: 0.18, seed: 42 });
+  function assertValidClassic2DMaze(m, label) {
+    assert.equal(m.walls.filter((w) => w.boundary).length, 4, `${label}: expected 4 outer boundary walls`);
+    const boundaryLen = m.walls
+      .filter((w) => w.boundary)
+      .reduce((sum, w) => sum + Math.hypot(w.x2 - w.x1, w.y2 - w.y1), 0);
+    assert.equal(boundaryLen, 2 * (m.width + m.height), `${label}: perimeter length mismatch`);
 
-    assert.equal(braided.cols, 7);
-    assert.equal(braided.rows, 5);
-    assert.equal(braided.cellSize, 80);
-    assert.equal(braided.width, 560);
-    assert.equal(braided.height, 400);
+    assert.equal('solidCells' in m, false, `${label}: classic 2D maze must not expose solidCells`);
+    assert.equal('diorama' in m, false, `${label}: classic 2D maze must not expose diorama`);
+    for (const w of m.walls) {
+      assert.equal(Boolean(w.destructible), false, `${label}: walls must not be destructible`);
+    }
 
-    // Outer perimeter walls must be intact and total 2 * (width + height).
-    const boundaryWalls = braided.walls.filter((w) => w.boundary === true);
-    assert.ok(boundaryWalls.length >= 4);
-    const boundaryLen = boundaryWalls.reduce(
-      (sum, w) => sum + Math.hypot(w.x2 - w.x1, w.y2 - w.y1),
-      0
-    );
-    assert.equal(boundaryLen, 2 * (braided.width + braided.height));
-
-    // Braided maze should have fewer internal walls than pure spanning tree.
-    const pureInternal = pureTree.walls.filter((w) => !w.boundary);
-    const braidedInternal = braided.walls.filter((w) => !w.boundary);
-    assert.ok(braidedInternal.length < pureInternal.length);
-
-    // BFS reachability from (0, 0) must cover all 35 cells.
+    // BFS reachability from (0, 0) must cover 100% of ALL rows * cols cells.
     const visited = new Set(['0,0']);
     const queue = [{ r: 0, c: 0 }];
     while (queue.length > 0) {
       const cur = queue.shift();
-      for (const nb of braided.openNeighbors[cur.r][cur.c]) {
+      for (const nb of m.openNeighbors[cur.r][cur.c]) {
         const key = `${nb.r},${nb.c}`;
         if (!visited.has(key)) {
           visited.add(key);
@@ -82,40 +75,74 @@ describe('maze generation and spawn selection', () => {
         }
       }
     }
-    assert.equal(visited.size, 35);
+    assert.equal(
+      visited.size,
+      m.rows * m.cols,
+      `${label}: expected 100% single-component connectivity across all ${m.rows * m.cols} cells`
+    );
+  }
+
+  it('generates default classic 2D braided maze with intact perimeter, 100% connectivity, and open-box mode', () => {
+    const classicMap = generateMaze({ cols: 10, rows: 6, cellSize: 80, braidRatio: 0.18, seed: 42 });
+    const openBox = generateMaze({ cols: 10, rows: 6, cellSize: 80, braidRatio: 1, seed: 42 });
+
+    assert.equal(classicMap.cols, 10);
+    assert.equal(classicMap.rows, 6);
+    assert.equal(classicMap.cellSize, 80);
+    assert.equal(classicMap.width, 800);
+    assert.equal(classicMap.height, 480);
+    assert.equal(classicMap.style, 'classic');
+    assert.equal(classicMap.theme, 'ivory');
+    assert.ok(classicMap.walls.filter((w) => !w.boundary).length >= 8);
+
+    // Collinear wall merging keeps internal segments lean without creating disconnected islands
+    assert.ok(
+      classicMap.walls.length < classicMap.cols * classicMap.rows,
+      'collinear internal wall merging should consolidate adjacent segments'
+    );
+
+    assertValidClassic2DMaze(classicMap, 'default-classic');
+    assertValidClassic2DMaze(openBox, 'open-box');
+    assert.equal(openBox.walls.filter((w) => !w.boundary).length, 0);
   });
 
-  it('supports all 6 diverse map styles + random and 6 visual themes while guaranteeing 100% connectivity', () => {
+  it('supports all 6 classic 2D map styles, random, and 6 themes with 100% cell connectivity', () => {
     assert.equal(MAP_STYLES.length, 6);
+    assert.deepEqual(
+      MAP_STYLES.map((s) => s.id),
+      ['classic', 'crossfire', 'fortress', 'pillars', 'corridors', 'open_brawl']
+    );
     assert.equal(MAP_THEMES.length, 6);
+    assert.deepEqual(
+      MAP_THEMES.map((t) => t.id),
+      ['ivory', 'sandstone', 'olive', 'drafting', 'concrete', 'obsidian']
+    );
+    assert.equal(VALID_MAP_STYLES.size, 7);
+    assert.equal(VALID_MAP_THEMES.size, 11);
+    assert.equal(resolveMapStyle(undefined), 'classic');
+    assert.equal(resolveMapStyle('unknown-style'), 'classic');
+    assert.equal(resolveMapTheme('auto', 'classic'), 'ivory');
+    assert.equal(resolveMapTheme('slate', 'classic'), 'ivory');
+    assert.equal(resolveMapTheme('blueprint', 'classic'), 'drafting');
+    assert.equal(resolveMapTheme('forest', 'classic'), 'olive');
+    assert.equal(resolveMapTheme('monochrome', 'classic'), 'obsidian');
+    const corridorsMeta = MAP_STYLES.find((s) => s.id === 'corridors');
+    assert.ok(corridorsMeta.desc.includes('4 跳蓄力激光'));
 
     const wallSignatures = new Set();
     for (const styleObj of MAP_STYLES) {
       const m = generateMaze({
-        cols: 10,
-        rows: 6,
-        cellSize: 70,
+        cols: 14,
+        rows: 8,
+        cellSize: 72,
         seed: 77,
         style: styleObj.id,
         theme: 'auto',
       });
       assert.equal(m.style, styleObj.id);
       assert.equal(m.theme, styleObj.defaultTheme);
-      assert.equal(m.walls.filter((w) => w.boundary).length, 4);
+      assertValidClassic2DMaze(m, styleObj.id);
 
-      const visited = new Set(['0,0']);
-      const queue = [{ r: 0, c: 0 }];
-      while (queue.length > 0) {
-        const cur = queue.shift();
-        for (const nb of m.openNeighbors[cur.r][cur.c]) {
-          const key = `${nb.r},${nb.c}`;
-          if (!visited.has(key)) {
-            visited.add(key);
-            queue.push(nb);
-          }
-        }
-      }
-      assert.equal(visited.size, 60, `Expected 100% connectivity for map style ${styleObj.id}`);
       wallSignatures.add(
         m.walls
           .filter((w) => !w.boundary)
@@ -124,28 +151,52 @@ describe('maze generation and spawn selection', () => {
       );
     }
 
-    assert.ok(wallSignatures.size >= 5, 'Distinct map styles should produce distinct topologies');
+    assert.equal(wallSignatures.size, 6, 'All 6 classic 2D map styles should produce distinct topologies');
 
-    const randMap = generateMaze({ cols: 9, rows: 6, seed: 2026, style: 'random', theme: 'blueprint' });
+    // Legacy theme alias 'blueprint' resolves cleanly to 'drafting'
+    const randMap = generateMaze({ cols: 10, rows: 6, seed: 2026, style: 'random', theme: 'blueprint' });
     assert.ok(MAP_STYLES.some((s) => s.id === randMap.style));
-    assert.equal(randMap.theme, 'blueprint');
-  });
+    assert.equal(randMap.theme, 'drafting');
+    assertValidClassic2DMaze(randMap, 'random-drafting');
 
-  it('picks well-separated spawn points on cell centers', () => {
-    const map = generateMaze({ cols: 8, rows: 6, cellSize: 80, braidRatio: 0.18, seed: 99 });
-    const spawns = pickSpawnPoints(map, 4, createRng(99));
-
-    assert.equal(spawns.length, 4);
-    for (const s of spawns) {
-      assert.equal(s.x % 80, 40);
-      assert.equal(s.y % 80, 40);
-      assert.ok(Number.isFinite(s.angle));
+    // Dead-end-first smart braiding significantly curbs dead ends on classic mazes
+    const classicLarge = generateMaze({ cols: 12, rows: 8, seed: 2026, style: 'classic', braidRatio: 0.25 });
+    let deadEnds = 0;
+    for (let r = 0; r < classicLarge.rows; r++) {
+      for (let c = 0; c < classicLarge.cols; c++) {
+        if ((classicLarge.openNeighbors[r]?.[c]?.length || 0) <= 1) deadEnds += 1;
+      }
     }
+    assert.ok(deadEnds <= 12, `Expected smart braiding to limit dead ends, got ${deadEnds}`);
 
+    // BFS spawn separation ensures spawns avoid immediate crowding
+    const spawns = pickSpawnPoints(classicLarge, 4, 2026);
+    assert.equal(spawns.length, 4);
     for (let i = 0; i < spawns.length; i++) {
       for (let j = i + 1; j < spawns.length; j++) {
         const dist = Math.hypot(spawns[i].x - spawns[j].x, spawns[i].y - spawns[j].y);
-        assert.ok(dist >= 160, `Expected spawns ${i} and ${j} >= 160px apart, got ${dist}`);
+        assert.ok(dist >= classicLarge.cellSize * 1.4, `Spawns ${i} and ${j} too close: ${dist}`);
+      }
+    }
+  });
+
+  it('picks well-separated spawn points on cell centers aligned toward open corridors across all 6 styles', () => {
+    for (const styleObj of MAP_STYLES) {
+      const map = generateMaze({ cols: 10, rows: 6, cellSize: 80, seed: 99, style: styleObj.id });
+      const spawns = pickSpawnPoints(map, 6, createRng(99));
+
+      assert.equal(spawns.length, 6);
+      for (const s of spawns) {
+        assert.equal(s.x % 80, 40);
+        assert.equal(s.y % 80, 40);
+        assert.ok(Number.isFinite(s.angle));
+      }
+
+      for (let i = 0; i < 4; i++) {
+        for (let j = i + 1; j < 4; j++) {
+          const dist = Math.hypot(spawns[i].x - spawns[j].x, spawns[i].y - spawns[j].y);
+          assert.ok(dist >= 160, `Expected spawns ${i} and ${j} >= 160px apart, got ${dist}`);
+        }
       }
     }
   });
@@ -302,7 +353,21 @@ describe('geometry utils', () => {
     assert.equal(v2Utils.API_VERSION, 2);
     assert.equal(Object.keys(v2Utils).includes('__beginTick'), false);
     assert.equal(typeof v2Utils.__beginTick, 'function');
-    assert.equal(Object.keys(v2Utils).length, 25);
+    assert.equal(Object.keys(v2Utils).length, 27);
+
+    // Independent turret helpers aimTurretToward and driveAndAim
+    const fakeMe = { x: 100, y: 100, angle: 0, turretAngle: 0.1 };
+    const aimOnly = v2Utils.aimTurretToward(fakeMe, Math.PI * 0.5, { shoot: true });
+    assert.equal(aimOnly.throttle, 0);
+    assert.equal(aimOnly.turn, 0);
+    assert.equal(aimOnly.aimAngle, Math.PI * 0.5);
+    assert.ok(aimOnly.turretTurn > 0);
+    assert.equal(aimOnly.shoot, true);
+
+    const driveAim = v2Utils.driveAndAim(fakeMe, { x: 200, y: 100 }, -Math.PI * 0.5);
+    assert.ok(driveAim.throttle > 0);
+    assert.equal(driveAim.aimAngle, -Math.PI * 0.5);
+    assert.ok(driveAim.turretTurn < 0);
 
     // budgetLeft returns Infinity before __beginTick and finite ms after.
     assert.equal(v2Utils.budgetLeft(), Infinity);

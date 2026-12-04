@@ -1,7 +1,7 @@
 {
   "name": "tank-cricket-arena",
   "version": "1.0.0",
-  "description": "Zero-dependency offline LAN programmable Tank Trouble AI arena with 7 tournament modes, multi-faction team clash, 4-bounce refracting laser, diverse map styles, and Bot API v2.",
+  "description": "Zero-dependency offline LAN programmable 2D Tank Trouble AI arena with Bauhaus tabletop art, 9 real-world + classic tank models, independent gyro-stabilized turret, host-persistent accounts, 7 tournament modes, 10 tactical crates, 4-bounce telegraphed laser, and Bot API v2.",
   "license": "MIT",
   "type": "module",
   "engines": {
@@ -22,6 +22,7 @@
   },
   "scripts": {
     "start": "node src/server/main.js",
+    "quick": "powershell -NoProfile -ExecutionPolicy Bypass -File ./start-arena.ps1",
     "test": "node --test tests/*.test.js",
     "bench": "node scripts/bench-bot.js"
   }

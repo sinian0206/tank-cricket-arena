@@ -416,10 +416,10 @@ describe('tactical-renderer.js snapshot interpolation', () => {
     );
     assert.equal(
       formatTankDisplayLabel(
-        { id: 'bot-3', name: '地雷工兵', weapon: 'MINE', overheated: true },
+        { id: 'bot-3', name: '电磁工兵', weapon: 'EMP', overheated: true },
         { nameOnly: true }
       ),
-      '地雷工兵'
+      '电磁工兵'
     );
     assert.equal(formatTankDisplayLabel({ id: 'fallback-tank', name: '' }, { nameOnly: true }), 'fallback-tank');
     assert.equal(formatTankDisplayLabel(null, { nameOnly: true }), '');
@@ -437,10 +437,10 @@ describe('tactical-renderer.js snapshot interpolation', () => {
     );
     assert.equal(
       formatTankDisplayLabel(
-        { id: 'bot-3', name: '地雷工兵', weapon: 'MINE', overheated: true },
+        { id: 'bot-3', name: '电磁工兵', weapon: 'EMP', overheated: true },
         { nameOnly: false }
       ),
-      '地雷工兵 [MINE] 🔥过热'
+      '电磁工兵 [EMP] 🔥过热'
     );
     assert.equal(
       formatTankDisplayLabel({ id: 'bot-4', name: '游侠', specialWeapon: 'NORMAL', overheated: false }),
@@ -550,13 +550,21 @@ describe('audio-synth.js zero-asset procedural Web Audio synth', () => {
     assert.equal(await noopSynth.resume(), false);
     noopSynth.playShoot('NORMAL');
     noopSynth.playShoot('LASER');
+    noopSynth.playLaserCharge();
     noopSynth.playShoot('HOMING');
     noopSynth.playShoot('SCATTER');
+    noopSynth.playShoot('BREACHER');
     noopSynth.playBounce(3);
     noopSynth.playShieldBreak();
-    noopSynth.playMineDetonation();
+    assert.equal('playMineDetonation' in noopSynth, false, 'playMineDetonation must be permanently removed');
     noopSynth.playEmpPulse();
     noopSynth.playOverdrive();
+    noopSynth.playAmmoPickup();
+    noopSynth.playCloak();
+    noopSynth.playShockwave();
+    noopSynth.playBreacherBlast();
+    assert.equal('playWallBreak' in noopSynth, false, 'playWallBreak must be removed');
+    assert.equal('playThunderStrike' in noopSynth, false, 'playThunderStrike must be removed');
     noopSynth.playSuddenDeathZap();
     noopSynth.playRoundVictory();
     noopSynth.dispose();
@@ -679,7 +687,7 @@ describe('audio-synth.js zero-asset procedural Web Audio synth', () => {
       assert.ok(fifthBounceFreq > firstBounceFreq, 'higher bounce count should raise pitch');
 
       synth.playShieldBreak();
-      synth.playMineDetonation();
+      assert.equal(synth.playMineDetonation, undefined, 'playMineDetonation must be permanently removed');
       synth.playSuddenDeathZap();
       synth.playRoundVictory();
 
@@ -689,6 +697,11 @@ describe('audio-synth.js zero-asset procedural Web Audio synth', () => {
       const beforeLaser = createdOscFrequencies.length;
       synth.playShoot('LASER');
       assert.ok(createdOscFrequencies.length > beforeLaser, 'playShoot(LASER) should synthesize oscillators');
+
+      const beforeLaserCharge = createdOscFrequencies.length;
+      assert.equal(typeof synth.playLaserCharge, 'function', 'audio-synth must expose playLaserCharge()');
+      synth.playLaserCharge();
+      assert.ok(createdOscFrequencies.length > beforeLaserCharge, 'playLaserCharge() should synthesize oscillators');
 
       const beforeHoming = createdOscFrequencies.length;
       synth.playShoot('HOMING');
@@ -701,6 +714,20 @@ describe('audio-synth.js zero-asset procedural Web Audio synth', () => {
       const beforeOverdrive = createdOscFrequencies.length;
       synth.playOverdrive();
       assert.ok(createdOscFrequencies.length > beforeOverdrive, 'playOverdrive() should synthesize oscillators');
+
+      // Preserved 10-crate SFX methods (zero weather/destructible/MINE audio voices)
+      for (const methodName of [
+        'playAmmoPickup',
+        'playCloak',
+        'playShockwave',
+        'playBreacherBlast',
+      ]) {
+        assert.equal(typeof synth[methodName], 'function', `audio-synth must expose ${methodName}()`);
+        synth[methodName]();
+      }
+      assert.equal(synth.playWallBreak, undefined, 'playWallBreak must be removed');
+      assert.equal(synth.playThunderStrike, undefined, 'playThunderStrike must be removed');
+      synth.playShoot('BREACHER');
 
       assert.ok(createdOscFrequencies.length >= 16);
       synth.dispose();
@@ -801,7 +828,11 @@ describe('HTTP static assets, offline constraints, HTML & CSS guards', () => {
         '/arena.css',
         '/garage-store.js',
         '/workbench.js',
+        '/assets-3d/diorama-math.js',
+        '/assets-3d/diorama-meshes.js',
+        '/assets-3d/diorama-gl-engine.js',
         '/tactical-renderer.js',
+        '/tank-models-2d.js',
         '/tabs-utils.js',
         '/theme-utils.js',
         '/shared/simulation.js',
@@ -859,6 +890,10 @@ describe('HTTP static assets, offline constraints, HTML & CSS guards', () => {
 
       const indexHtml = bodies.get('/');
       for (const requiredId of [
+        'open-account-btn',
+        'account-dialog',
+        'account-list-grid',
+        'account-login-form',
         'garage-slots-list',
         'garage-new-btn',
         'garage-clone-btn',
@@ -1057,7 +1092,19 @@ describe('HTTP static assets, offline constraints, HTML & CSS guards', () => {
       assert.match(arenaCss, /\.arena-stage-frame\s+\.arena-canvas\s*\{[^}]*display:\s*block\s*;/);
       assert.match(arenaCss, /body\.dock-collapsed\s+\.arena-dock\s*\{[^}]*display:\s*none\s*;/);
       assert.match(arenaCss, /#arena-stage-frame:fullscreen\s*\{/);
-      assert.match(arenaCss, /#arena-stage-frame\[data-name-only="true"\]/);
+      assert.match(arenaCss, /\.arena-viewport-col\[data-name-only="true"\]/);
+      assert.match(arenaCss, /\.stage-broadcast-bar\s*\{/);
+      assert.match(arenaCss, /\.stage-combatant-bar\s*\{/);
+      // Unobstructed Battlefield Guard: broadcast banners & combatant HUD must sit OUTSIDE #arena-stage-frame!
+      const stageFrameMatch = arenaHtml.match(/<div\b[^>]*id="arena-stage-frame"[^>]*>([\s\S]*?)<!-- Dedicated Non-Overlapping Bottom Combatant/i);
+      assert.ok(stageFrameMatch, 'arena.html must separate #arena-stage-frame from bottom combatant bar');
+      for (const externalHudId of ['match-banner', 'mutator-banner', 'bullet-time-banner', 'sudden-death-banner', 'kill-feed-toasts', 'combatant-hud-strip']) {
+        assert.doesNotMatch(
+          stageFrameMatch[1],
+          new RegExp(`id="${externalHudId}"`),
+          `#${externalHudId} must sit OUTSIDE #arena-stage-frame so it never blocks the battlefield map`
+        );
+      }
       assert.match(arenaCss, /\.mutator-banner-pill\s*\{/);
       assert.match(arenaCss, /\.mode-rule-hint\s*\{/);
       assert.match(arenaCss, /\.mutator-toggle-row\s*\{/);
@@ -1123,6 +1170,155 @@ describe('HTTP static assets, offline constraints, HTML & CSS guards', () => {
       assert.match(indexHtml, /id="bot-team-select"/);
       assert.match(indexHtml, /id="sparring-map-style"/);
       assert.match(indexHtml, /id="sparring-map-theme"/);
+
+      // Verify restored classic 2D map & theme labels (classic default), zero 3D-camera/weather/quality/MINE remnants,
+      // preserved 10 crates, and upgraded 2D tank visual customizer controls.
+      for (const legacyRoute of ['/diorama-math.js', '/diorama-meshes.js', '/diorama-gl-engine.js']) {
+        const legacyRes = await fetch(`${baseUrl}${legacyRoute}`);
+        assert.equal(legacyRes.status, 404, `Legacy route ${legacyRoute} should return 404 after migration to /assets-3d/`);
+      }
+
+      for (const mapLabel of ['经典迷宫', '十字竞技场', '对称堡垒', '矩阵柱阵', '折光长廊', '开阔乱斗']) {
+        assert.ok(arenaHtml.includes(mapLabel), `arena.html missing classic 2D map label: ${mapLabel}`);
+        assert.ok(indexHtml.includes(mapLabel), `index.html missing classic 2D map label: ${mapLabel}`);
+      }
+      for (const themeLabel of ['包豪斯纸台', '北非沙盘', '陆军战术绿', '建筑蓝图', '工业混凝', '暗墨石板']) {
+        assert.ok(arenaHtml.includes(themeLabel), `arena.html missing Bauhaus 2D theme label: ${themeLabel}`);
+        assert.ok(indexHtml.includes(themeLabel), `index.html missing Bauhaus 2D theme label: ${themeLabel}`);
+      }
+      assert.match(arenaHtml, /<option\b[^>]*value="classic"[^>]*selected/i, 'arena.html must default map style to classic');
+      assert.match(indexHtml, /<option\b[^>]*value="classic"[^>]*selected/i, 'index.html must default sparring map style to classic');
+
+      // New 2D Tank Visual Customizer controls in Workbench (9 real-world + classic chassis, 7 treads, 5 color swatches, random button)
+      for (const id of [
+        'bot-chassis-style',
+        'bot-tread-style',
+        'bot-color',
+        'bot-accent',
+        'bot-barrel-color',
+        'bot-bullet-color',
+        'bot-tread-color',
+        'random-style-btn',
+      ]) {
+        assert.match(indexHtml, new RegExp(`id="${id}"`), `index.html missing 2D tank customizer control #${id}`);
+      }
+
+      const chassisSelectMatch = indexHtml.match(/<select\b[^>]*id="bot-chassis-style"[^>]*>([\s\S]*?)<\/select>/i);
+      assert.ok(chassisSelectMatch, 'index.html missing <select id="bot-chassis-style">');
+      for (const styleId of ['auto', 'classic', 'abrams', 'leopard', 't90m', 'ztz99a', 'tiger', 'merkava', 'challenger', 'leclerc']) {
+        assert.match(
+          chassisSelectMatch[1],
+          new RegExp(`<option\\b[^>]*value="${styleId}"`, 'i'),
+          `#bot-chassis-style missing <option value="${styleId}">`
+        );
+      }
+
+      const treadSelectMatch = indexHtml.match(/<select\b[^>]*id="bot-tread-style"[^>]*>([\s\S]*?)<\/select>/i);
+      assert.ok(treadSelectMatch, 'index.html missing <select id="bot-tread-style">');
+      for (const treadId of ['auto', 'classic', 'neon', 'spark', 'frost', 'flame', 'pixel', 'stealth']) {
+        assert.match(
+          treadSelectMatch[1],
+          new RegExp(`<option\\b[^>]*value="${treadId}"`, 'i'),
+          `#bot-tread-style missing <option value="${treadId}">`
+        );
+      }
+
+      for (const colorId of ['bot-color', 'bot-accent', 'bot-barrel-color', 'bot-bullet-color', 'bot-tread-color']) {
+        const inputMatch = indexHtml.match(new RegExp(`<input\\b[^>]*id="${colorId}"[^>]*>`, 'i'));
+        assert.ok(inputMatch, `index.html missing color input #${colorId}`);
+        assert.match(inputMatch[0], /type="color"/i, `#${colorId} must be type="color"`);
+        assert.match(inputMatch[0], /value="#[0-9a-f]{6}"/i, `#${colorId} must initialize with valid #rrggbb value`);
+      }
+
+      assert.match(indexHtml, /class="[^"]*tank-appearance-dock[^"]*"/);
+      assert.match(workbenchCss, /\.tank-appearance-dock\s*\{/);
+
+      // Zero weather / destructible / 3D-camera / render-quality UI remnants
+      for (const removedId of [
+        'arena-camera-dock',
+        'arena-camera-hint',
+        'arena-cam-diorama',
+        'arena-cam-hero',
+        'arena-cam-topdown',
+        'arena-cam-orbit',
+        'arena-cam-reset',
+        'sparring-camera-dock',
+        'sparring-cam-diorama',
+        'quick-weather-select',
+        'cfg-weather-select',
+        'sparring-weather',
+        'weather-pill',
+        'quick-quality-select',
+        'sparring-quality',
+      ]) {
+        assert.doesNotMatch(arenaHtml, new RegExp(`id="${removedId}"`), `arena.html must remove #${removedId}`);
+        assert.doesNotMatch(indexHtml, new RegExp(`id="${removedId}"`), `index.html must remove #${removedId}`);
+      }
+
+      assert.doesNotMatch(stylesCss, /\.diorama-camera-dock\b/, 'styles.css must remove .diorama-camera-dock');
+      assert.doesNotMatch(stylesCss, /cursor:\s*grab\b/, 'styles.css must remove 3D grab cursor');
+      assert.doesNotMatch(arenaCss, /\.badge-stun\b|\.weather-pill\b/, 'arena.css must remove weather/stun styles');
+      assert.doesNotMatch(
+        arenaViewJs,
+        /\bplayWallBreak\b|\bplayThunderStrike\b|\bwall_destroyed\b|\blightning_strike\b|雷雨麻痹|\bsetQuality\b|\bcameraState\b/,
+        'arena-view.js must contain zero weather/destructible/3D-camera remnants'
+      );
+      assert.doesNotMatch(
+        workbenchJs,
+        /\bsetQuality\b|\bsetCameraPreset\b|sparring-weather|sparring-quality|sparring-camera-dock/,
+        'workbench.js must contain zero weather/quality/3D-camera remnants'
+      );
+
+      // Complete MINE / 地雷 UI & audio removal guards
+      for (const route of ['/arena', '/', '/arena.css', '/arena-view.js', '/workbench.js', '/audio-synth.js', '/video-exporter.js']) {
+        const body = bodies.get(route);
+        assert.doesNotMatch(body, /地雷|playMineDetonation|data-kind="mine"|\bMINE\s*:/, `${route} must contain zero MINE/地雷 references`);
+      }
+
+      // Zero node:* imports and zero external http(s):// URLs across active 2D + standby /assets-3d/ modules
+      for (const jsRoute of [
+        '/assets-3d/diorama-math.js',
+        '/assets-3d/diorama-meshes.js',
+        '/assets-3d/diorama-gl-engine.js',
+        '/tactical-renderer.js',
+        '/tank-models-2d.js',
+        '/garage-store.js',
+        '/tabs-utils.js',
+        '/theme-utils.js',
+        '/input-guards.js',
+        '/dialog-utils.js',
+        '/audio-synth.js',
+      ]) {
+        const body = bodies.get(jsRoute);
+        assert.doesNotMatch(body, /['"]node:/, `${jsRoute} must not import node:* modules`);
+        assert.doesNotMatch(body, /https?:\/\//i, `${jsRoute} must contain zero external http(s):// URLs`);
+      }
+
+      // Preserved all 10 tactical crates (6 original sans MINE + 4 new) & HUD/killfeed styling
+      for (const crateKey of [
+        'SHIELD',
+        'SCATTER',
+        'LASER',
+        'OVERDRIVE',
+        'HOMING',
+        'EMP',
+        'AMMO_BOX',
+        'CLOAK',
+        'SHOCKWAVE',
+        'BREACHER',
+      ]) {
+        assert.match(arenaViewJs, new RegExp(`\\b${crateKey}\\b`), `arena-view.js missing crate ${crateKey}`);
+        assert.match(workbenchJs, new RegExp(`\\b${crateKey}\\b`), `workbench.js missing crate ${crateKey}`);
+      }
+      assert.match(arenaCss, /\.kill-toast\[data-kind="breacher"\]/);
+      assert.match(arenaCss, /\.stage-broadcast-bar\s*\{/);
+
+      // Verify 4-bounce unlimited laser UI labels & zero stale 三跳 remnants
+      assert.ok(arenaViewJs.includes('四跳蓄力激光'), 'arena-view.js must label LASER as 四跳蓄力激光');
+      assert.ok(workbenchJs.includes('四跳蓄力激光'), 'workbench.js must label LASER as 四跳蓄力激光');
+      for (const route of ['/arena', '/', '/arena-view.js', '/workbench.js']) {
+        assert.doesNotMatch(bodies.get(route), /三跳|3跳/, `${route} must contain zero stale 三跳 laser labels`);
+      }
     } finally {
       await server.close();
     }

@@ -59,3 +59,11 @@ _Avoid_: Raw log, crash dump
 **BotBenchmark**:
 A deterministic multi-seed free-for-all evaluation harness (`runBotBenchmark` and `bench-bot.js`) measuring a candidate Cricket script against baseline opponents across win rate, average placement, K/D, accuracy, decision latency, and error count.
 _Avoid_: Unit test, smoke check
+
+**IndependentTurret**:
+The gyro-stabilized world-space turret heading (`turretAngle`, `turretTurnSpeed`) decoupled from hull orientation (`angle`), controlled via `turretTurn` or `aimAngle` with automatic legacy hull-tracking fallback when omitted.
+_Avoid_: Fixed barrel, gimbal lock
+
+**HostAccount**:
+A host-disk-persisted player profile (`data/arena-store.json`) storing multi-tank garage slots, optional PIN hash, and deployed Cricket ownership so changing LAN IP addresses or browsers never loses saved tanks.
+_Avoid_: Cookie session, ephemeral browser draft

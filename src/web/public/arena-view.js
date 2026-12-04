@@ -11,7 +11,14 @@ import { createAudioSynth } from './audio-synth.js';
 import { createTacticalRenderer } from './tactical-renderer.js';
 import { initTabs } from './tabs-utils.js';
 import { initThemeToggle } from './theme-utils.js';
-import { FACTIONS, getFactionMeta } from '/shared/factions.js';
+import {
+  FACTIONS,
+  getFactionMeta,
+  TANK_CHASSIS_STYLES,
+  TANK_TREAD_STYLES,
+  normalizeChassisStyle,
+  normalizeTreadStyle,
+} from '/shared/factions.js';
 import {
   VIDEO_QUALITY_PRESETS,
   exportReplayToHdVideo,
@@ -57,13 +64,38 @@ const MODE_DESCRIPTIONS = {
 };
 
 const WEAPON_LABELS = {
+  SHIELD: '护盾',
   SCATTER: '散弹',
-  LASER: '四跳激光',
-  MINE: '地雷',
+  LASER: '四跳蓄力激光',
   HOMING: '追踪导弹',
   OVERDRIVE: '涡轮过载',
   EMP: '电磁冲击',
+  AMMO_BOX: '弹药箱',
+  CLOAK: '光学迷彩',
+  SHOCKWAVE: '斥力脉冲',
+  BREACHER: '破甲高爆弹',
 };
+
+const CHASSIS_STYLE_LABELS = Object.freeze(
+  Object.assign({}, ...TANK_CHASSIS_STYLES.map((item) => ({ [item.id]: item.name })))
+);
+
+const TREAD_STYLE_LABELS = Object.freeze(
+  Object.assign({}, ...TANK_TREAD_STYLES.map((item) => ({ [item.id]: item.name })))
+);
+
+const LEGACY_MAP_THEME_MIGRATION = Object.freeze({
+  slate: 'ivory',
+  blueprint: 'drafting',
+  forest: 'olive',
+  monochrome: 'obsidian',
+});
+
+function normalizeMapThemeSelection(raw) {
+  if (!raw || raw === 'auto') return 'auto';
+  const key = String(raw).trim().toLowerCase();
+  return LEGACY_MAP_THEME_MIGRATION[key] || key;
+}
 
 const AWARD_META = {
   geometry_prof: { title: '几何学教授', icon: '📐', fallbackDesc: '折射弹道击杀最多' },
@@ -232,6 +264,7 @@ function queryElements() {
     quickMapStyleSelect: document.getElementById('quick-map-style-select'),
     quickMapThemeSelect: document.getElementById('quick-map-theme-select'),
 
+    arenaViewportCol: document.getElementById('arena-viewport-col'),
     arenaStageFrame: document.getElementById('arena-stage-frame'),
     canvas: document.getElementById('arena-canvas'),
     combatantHudStrip: document.getElementById('combatant-hud-strip'),
@@ -365,12 +398,15 @@ function formatKillEvent(ev, snapshot, room) {
   if (isSelfKill) {
     kind = 'self_kill';
     badgeText = '回旋镖自杀';
-  } else if (cause.includes('mine')) {
-    kind = 'mine';
-    badgeText = '地雷击杀';
   } else if (cause.includes('sudden') || cause.includes('electric')) {
     kind = 'sudden_death';
     badgeText = '电网淘汰';
+  } else if (cause.includes('breacher')) {
+    kind = 'breacher';
+    badgeText = '破甲高爆';
+  } else if (cause.includes('shockwave')) {
+    kind = 'shockwave';
+    badgeText = '斥力反杀';
   } else if (cause.includes('laser')) {
     kind = 'ricochet';
     badgeText = bounces > 0 ? `${bounces}跳激光穿透` : '四跳激光穿透';
@@ -414,19 +450,27 @@ function playEventSounds(events, synth) {
     const type = String(ev?.type || '');
     if (type === 'shoot') {
       synth.playShoot(ev.weapon || 'NORMAL');
+    } else if (type === 'laser_charge') {
+      synth.playLaserCharge?.();
     } else if (type === 'wall_bounce' || type === 'bounce') {
       synth.playBounce(ev.bounces ?? ev.bounceCount ?? 1);
     } else if (type === 'shield_break') {
       synth.playShieldBreak();
-    } else if (type === 'mine_detonate' || type === 'mine_explode') {
-      synth.playMineDetonation();
     } else if (type === 'emp_pulse') {
       synth.playEmpPulse?.();
+    } else if (type === 'ammo_refill') {
+      synth.playAmmoPickup?.();
+    } else if (type === 'cloak_engage') {
+      synth.playCloak?.();
+    } else if (type === 'shockwave_pulse') {
+      synth.playShockwave?.();
+    } else if (type === 'breacher_blast') {
+      synth.playBreacherBlast?.();
     } else if (type === 'powerup_pickup' || type === 'pickup') {
       const pickupKind = String(ev.kind || ev.powerupKind || '').toUpperCase();
       if (pickupKind === 'OVERDRIVE') {
         synth.playOverdrive?.();
-      } else {
+      } else if (pickupKind !== 'AMMO_BOX' && pickupKind !== 'CLOAK' && pickupKind !== 'SHOCKWAVE') {
         synth.playPickup();
       }
     } else if (type === 'sudden_death_zap' || type === 'sudden_death') {
@@ -481,6 +525,7 @@ function initArenaPage() {
     if (els.nameOnlyToggle) {
       els.nameOnlyToggle.checked = next;
     }
+    setDatasetIfChanged(els.arenaViewportCol, 'nameOnly', next ? 'true' : 'false');
     setDatasetIfChanged(els.arenaStageFrame, 'nameOnly', next ? 'true' : 'false');
     if (persist) {
       localStorage.setItem(STORAGE_KEYS.nameOnly, next ? '1' : '0');
@@ -645,7 +690,7 @@ function initArenaPage() {
       text: formatted.label,
       expiresAt: performance.now() + TOAST_TTL_MS,
     });
-    if (state.toasts.length > 4) state.toasts.length = 4;
+    if (state.toasts.length > 2) state.toasts.length = 2;
 
     state.killHistory.unshift({
       kind: formatted.kind,
@@ -706,10 +751,14 @@ function initArenaPage() {
         id: t.id,
         name: t.name || t.id,
         color: t.color || '#22c55e',
+        accent: t.accent || t.accentColor || '',
+        bulletColor: t.bulletColor || '',
         alive: t.alive !== false,
         shield: Boolean(t.shield || t.hasShield),
         weapon: t.specialWeapon || t.weapon || 'NORMAL',
         overdrive: Number(t.overdriveTicks ?? 0) > 0,
+        cloak: Number(t.cloakTicks ?? 0) > 0,
+        ammoBoost: Number(t.ammoBoostTicks ?? 0) > 0,
         team: t.team || null,
         overheated: Boolean(t.overheated),
         kills: Number(t.kills ?? 0),
@@ -726,10 +775,14 @@ function initArenaPage() {
         id: b.id,
         name: b.name,
         color: b.color || '#22c55e',
+        accent: b.accentColor || b.accent || '',
+        bulletColor: b.bulletColor || '',
         alive: true,
         shield: false,
         weapon: 'NORMAL',
         overdrive: false,
+        cloak: false,
+        ammoBoost: false,
         team: null,
         overheated: Boolean(b.overheated),
         kills: Number(b.kills ?? 0),
@@ -739,7 +792,7 @@ function initArenaPage() {
     const sig = items
       .map(
         (t) =>
-          `${t.id}:${t.alive ? 1 : 0}:${t.shield ? 1 : 0}:${t.weapon}:${t.overdrive ? 1 : 0}:${t.team || ''}:${t.overheated ? 1 : 0}:${t.kills}`
+          `${t.id}:${t.color}:${t.accent}:${t.bulletColor}:${t.alive ? 1 : 0}:${t.shield ? 1 : 0}:${t.weapon}:${t.overdrive ? 1 : 0}:${t.cloak ? 1 : 0}:${t.ammoBoost ? 1 : 0}:${t.team || ''}:${t.overheated ? 1 : 0}:${t.kills}`
       )
       .join('|');
     if (sig === state.lastHudStripSig) {
@@ -757,16 +810,26 @@ function initArenaPage() {
         const statusText = t.alive ? '存活' : 'KO';
         const fMeta = t.team ? getFactionMeta(t.team) : null;
         const teamPrefix = fMeta ? `[${fMeta.shortName}] ` : '';
+        const chipAccent = t.accent || t.color || '#38bdf8';
+        const accentDot = t.bulletColor && t.bulletColor !== t.color
+          ? `<span class="hud-chip-dot" style="--dot-swatch: ${escapeHtml(t.bulletColor)}" aria-hidden="true"></span>`
+          : '';
         const shieldBadge = t.shield ? '<span class="badge badge-accent">护盾</span>' : '';
         const overdriveBadge = t.overdrive ? '<span class="badge badge-warning">⚡过载</span>' : '';
+        const cloakBadge = t.cloak ? '<span class="badge badge-cloak">隐身</span>' : '';
+        const ammoBadge = t.ammoBoost ? '<span class="badge badge-ammo">速装</span>' : '';
         const weaponName = t.weapon && t.weapon !== 'NORMAL' ? WEAPON_LABELS[t.weapon] || t.weapon : '';
-        const weaponBadge = weaponName ? `<span class="badge badge-warning">${escapeHtml(weaponName)}</span>` : '';
+        const weaponTone = t.weapon === 'BREACHER' ? 'badge-breacher' : 'badge-warning';
+        const weaponBadge = weaponName ? `<span class="badge ${weaponTone}">${escapeHtml(weaponName)}</span>` : '';
         const heatBadge = t.overheated ? '<span class="badge badge-danger">过热</span>' : '';
         return `
-          <div class="hud-tank-chip" data-alive="${t.alive ? 'true' : 'false'}">
+          <div class="hud-tank-chip" data-alive="${t.alive ? 'true' : 'false'}" style="--chip-accent: ${escapeHtml(chipAccent)}">
             <span class="tank-badge" style="--badge-bg: ${escapeHtml(t.color)}">${teamPrefix}${escapeHtml(t.name)}</span>
+            ${accentDot}
             ${shieldBadge}
             ${overdriveBadge}
+            ${cloakBadge}
+            ${ammoBadge}
             ${weaponBadge}
             ${heatBadge}
             <span class="hud-chip-meta">${statusText} · ${t.kills}杀</span>
@@ -1440,12 +1503,43 @@ function initArenaPage() {
       return;
     }
 
-    const budgetMs = Number(room?.settings?.tickBudgetMs ?? 5);
+    const budgetMs = Number(room?.settings?.tickBudgetMs ?? 10);
+    const liveTankStyles = new Map(
+      (state.liveSnapshot?.tanks || []).map((t) => [
+        t.id,
+        {
+          chassisStyle: t.chassisStyle,
+          treadStyle: t.treadStyle,
+          treadColor: t.treadColor,
+        },
+      ])
+    );
 
     els.standingsList.innerHTML = sorted
       .map((bot, idx) => {
         const enabled = bot.enabled !== false;
         const badges = [];
+        const liveStyle = liveTankStyles.get(bot.id);
+        const rawChassis = typeof bot.chassisStyle === 'string' && bot.chassisStyle !== 'auto'
+          ? normalizeChassisStyle(bot.chassisStyle)
+          : typeof liveStyle?.chassisStyle === 'string' && liveStyle.chassisStyle !== 'auto'
+            ? normalizeChassisStyle(liveStyle.chassisStyle)
+            : '';
+        const chassisLabel = rawChassis && rawChassis !== 'auto' ? CHASSIS_STYLE_LABELS[rawChassis] || '' : '';
+        if (chassisLabel) {
+          badges.push(`<span class="badge badge-chassis" title="2D 真实坦克型号">${escapeHtml(chassisLabel)}</span>`);
+        }
+        const rawTread = typeof bot.treadStyle === 'string' && bot.treadStyle !== 'auto'
+          ? normalizeTreadStyle(bot.treadStyle)
+          : typeof liveStyle?.treadStyle === 'string' && liveStyle.treadStyle !== 'auto'
+            ? normalizeTreadStyle(liveStyle.treadStyle)
+            : '';
+        const treadLabel = rawTread && rawTread !== 'auto' ? TREAD_STYLE_LABELS[rawTread] || '' : '';
+        if (treadLabel) {
+          const treadAccent = bot.treadColor || liveStyle?.treadColor || bot.accentColor || bot.color || '';
+          const treadStyleAttr = treadAccent ? ` style="--tread-accent: ${escapeHtml(treadAccent)}"` : '';
+          badges.push(`<span class="badge badge-tread" title="履带拖尾样式"${treadStyleAttr}>${escapeHtml(treadLabel)}</span>`);
+        }
         if (!enabled) badges.push('<span class="badge badge-muted">休战</span>');
         if (bot.overheated) badges.push('<span class="badge badge-danger">过热</span>');
         if (bot.hasPendingCode || bot.queuedForNextBout) badges.push('<span class="badge badge-warning">热更</span>');
@@ -1473,10 +1567,11 @@ function initArenaPage() {
         ].join('');
         const factionSelectHtml = `<select class="bot-faction-select" data-bot-id="${escapeHtml(bot.id)}" aria-label="为 ${escapeHtml(bot.name)} 指定阵营" ${factionStyle}>${factionOptionsHtml}</select>`;
 
+        const editCodeHtml = `<a href="/?editBot=${encodeURIComponent(bot.id)}" class="btn btn-secondary btn-sm" title="在工坊中打开并修改该坦克代码">改代码</a>`;
         const toggleHtml = `<label class="check-option standings-toggle"><input type="checkbox" class="bot-toggle-input" data-bot-id="${escapeHtml(bot.id)}" ${enabled ? 'checked' : ''}><span>出战</span></label>`;
         const deleteHtml = `<button type="button" class="btn btn-danger btn-sm delete-bot-btn" data-bot-id="${escapeHtml(bot.id)}">移除</button>`;
-        const controlHtml = `${factionSelectHtml}${toggleHtml}${deleteHtml}`;
-        const rowAccent = escapeHtml(fMeta?.color || bot.color || '#38bdf8');
+        const controlHtml = `${editCodeHtml}${factionSelectHtml}${toggleHtml}${deleteHtml}`;
+        const rowAccent = escapeHtml(fMeta?.color || bot.color || '#235789');
 
         return `
           <div class="standings-row" data-enabled="${enabled ? 'true' : 'false'}" style="--row-accent: ${rowAccent}">
@@ -1689,7 +1784,7 @@ function initArenaPage() {
       els.cfgMapStyleSelect.value = settings.mapStyle;
     }
     if (els.cfgMapThemeSelect && settings.mapTheme) {
-      els.cfgMapThemeSelect.value = settings.mapTheme;
+      els.cfgMapThemeSelect.value = normalizeMapThemeSelection(settings.mapTheme);
     }
 
     const scaleRadio = els.settingsForm.querySelector(`input[name="mazeScale"][value="${settings.mazeScale || 'standard'}"]`);
@@ -1789,8 +1884,11 @@ function initArenaPage() {
       if (els.quickMapStyleSelect && room.settings.mapStyle && els.quickMapStyleSelect.value !== room.settings.mapStyle) {
         els.quickMapStyleSelect.value = room.settings.mapStyle;
       }
-      if (els.quickMapThemeSelect && room.settings.mapTheme && els.quickMapThemeSelect.value !== room.settings.mapTheme) {
-        els.quickMapThemeSelect.value = room.settings.mapTheme;
+      if (els.quickMapThemeSelect && room.settings.mapTheme) {
+        const normalizedTheme = normalizeMapThemeSelection(room.settings.mapTheme);
+        if (els.quickMapThemeSelect.value !== normalizedTheme) {
+          els.quickMapThemeSelect.value = normalizedTheme;
+        }
       }
     }
     syncHeaderAndStageMeta(room, activeSnap);
@@ -2032,7 +2130,12 @@ function initArenaPage() {
   // Keyboard shortcuts: [Tab] Brain Overlay, [N] Name-Only, [Z] Theater Dock Toggle, [F] Fullscreen
   window.addEventListener('keydown', (e) => {
     if (e.isComposing || e.altKey || e.ctrlKey || e.metaKey) return;
-    const anyDialogOpen = Boolean(els.settingsDialog?.open || els.replayDialog?.open || els.awardsDialog?.open);
+    const anyDialogOpen = Boolean(
+      els.settingsDialog?.open ||
+      els.replayDialog?.open ||
+      els.videoExportDialog?.open ||
+      els.awardsDialog?.open
+    );
     if (anyDialogOpen) return;
 
     const active = document.activeElement;

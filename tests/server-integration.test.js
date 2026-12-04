@@ -1,6 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import net from 'node:net';
 import { getLanInfo } from '../src/server/lan-info.js';
 import { encodeServerFrame } from '../src/server/ws-server.js';
@@ -130,10 +133,24 @@ test('HTTP server enforces static routes, nosniff, path traversal defense, and m
   const srv = await createArenaServer({ port: 0, host: '127.0.0.1' });
   t.after(async () => srv.close());
 
-  for (const route of ['/', '/arena', '/shared/simulation.js', '/shared/builtin-bots.js']) {
+  for (const route of [
+    '/',
+    '/arena',
+    '/assets-3d/diorama-math.js',
+    '/assets-3d/diorama-meshes.js',
+    '/assets-3d/diorama-gl-engine.js',
+    '/assets-3d/README.md',
+    '/shared/simulation.js',
+    '/shared/builtin-bots.js',
+  ]) {
     const res = await fetch(`${srv.url}${route}`);
     assert.equal(res.status, 200, `${route} expected 200`);
     assert.equal(res.headers.get('x-content-type-options'), 'nosniff');
+  }
+
+  for (const legacyRoute of ['/diorama-math.js', '/diorama-meshes.js', '/diorama-gl-engine.js']) {
+    const legacyRes = await fetch(`${srv.url}${legacyRoute}`);
+    assert.equal(legacyRes.status, 404, `${legacyRoute} should be 404 after move to /assets-3d/`);
   }
 
   // Path traversal attempts must be rejected with 403.
@@ -739,7 +756,18 @@ test('Multi-bot uploads, /api/bots/toggle auth & host mode, delete editToken gua
     assert.equal(res.status, 200);
     assert.deepEqual(
       Object.keys(res.data).sort(),
-      ['bot', 'botId', 'editToken', 'hasPendingCode', 'id', 'ok', 'queuedForNextBout']
+      [
+        'bot',
+        'botId',
+        'deployedSignature',
+        'editToken',
+        'hasPendingCode',
+        'id',
+        'ok',
+        'queuedForNextBout',
+        'slotId',
+        'updatedExisting',
+      ]
     );
     assert.equal(res.data.ok, true);
     assert.equal(res.data.id, res.data.botId);
@@ -1262,7 +1290,7 @@ test('Default arena starts with zero built-in assistants, supports /api/bots/tea
     totalRounds: 1,
     bettingSeconds: 0,
     roundOverMs: 40,
-    roundSeconds: 8,
+    roundSeconds: 12,
     warmupSeconds: 0.05,
     suddenDeathSeconds: 0,
     bulletTimeDurationMs: 10,
@@ -1293,11 +1321,11 @@ test('Default arena starts with zero built-in assistants, supports /api/bots/tea
   });
   const b2 = await apiJson(srv.url, '/api/bots', {
     method: 'POST',
-    body: { name: 'BlueRunner', code: UNARMED_RUNNER_CODE },
+    body: { name: 'BlueRunner', code: PASSIVE_DUCK_CODE },
   });
   const b3 = await apiJson(srv.url, '/api/bots', {
     method: 'POST',
-    body: { name: 'GoldRunner', code: UNARMED_RUNNER_CODE },
+    body: { name: 'GoldRunner', code: PASSIVE_DUCK_CODE },
   });
   assert.equal(b1.status, 200);
   assert.equal(b1.data.bot.team, 'red');
@@ -1347,7 +1375,7 @@ test('Default arena starts with zero built-in assistants, supports /api/bots/tea
   const firstFrame = events.find((e) => e.type === 'combat_frame' && e.frame?.map);
   assert.ok(firstFrame);
   assert.equal(firstFrame.frame.map.style, 'crossfire');
-  assert.equal(firstFrame.frame.map.theme, 'blueprint');
+  assert.equal(firstFrame.frame.map.theme, 'drafting');
 
   const teamSet = new Set(firstFrame.frame.tanks.map((tk) => tk.team));
   assert.deepEqual([...teamSet].sort(), ['blue', 'gold', 'red']);
@@ -1359,4 +1387,435 @@ test('Default arena starts with zero built-in assistants, supports /api/bots/tea
   const clearRes = await apiJson(srv.url, '/api/bots/team', { method: 'POST', body: { clearAll: true } });
   assert.equal(clearRes.status, 200);
   assert.ok(clearRes.data.room.bots.every((b) => b.team === null));
+});
+
+test('Default arena server configures 10ms overheat tick budget and disables betting (bettingSeconds: 0) by default', async (t) => {
+  const srv = await createArenaServer({ port: 0, host: '127.0.0.1' });
+  t.after(async () => srv.close());
+
+  const roomRes = await apiJson(srv.url, '/api/room');
+  assert.equal(roomRes.status, 200);
+  assert.equal(roomRes.data.settings.tickBudgetMs, 10);
+  assert.equal(roomRes.data.settings.bettingSeconds, 0);
+  assert.equal(srv.sandbox.getTickBudgetMs(), 10);
+});
+
+test('Classic 2D default (classic), zero weather/destructibles/mines, preserved 10 crates & 4-bounce unlimited laser, and full 2D tank style propagation', async (t) => {
+  const srv = await createArenaServer({
+    port: 0,
+    host: '127.0.0.1',
+    bettingSeconds: 0,
+    roundOverMs: 40,
+    roundSeconds: 2,
+    warmupSeconds: 0.05,
+    bulletTimeDurationMs: 10,
+    tickBudgetMs: 15,
+  });
+  t.after(async () => srv.close());
+
+  // Default mapStyle must be 'classic' (经典迷宫) with zero weather setting
+  const initialRoom = (await apiJson(srv.url, '/api/room')).data;
+  assert.equal(initialRoom.settings.mapStyle, 'classic');
+  assert.equal(initialRoom.settings.weather, undefined);
+
+  // Verify all 6 classic 2D styles + random are accepted and invalid styles rejected
+  for (const style of ['classic', 'crossfire', 'fortress', 'pillars', 'corridors', 'open_brawl', 'random']) {
+    const res = await apiJson(srv.url, '/api/settings', {
+      method: 'POST',
+      body: { mapStyle: style },
+    });
+    assert.equal(res.status, 200, `mapStyle=${style} should be accepted`);
+    assert.equal(res.data.settings.mapStyle, style);
+  }
+  const badStyle = await apiJson(srv.url, '/api/settings', {
+    method: 'POST',
+    body: { mapStyle: 'nonexistent_diorama_alias' },
+  });
+  assert.equal(badStyle.status, 400);
+
+  // Restore classic default with ivory theme (legacy 'slate' alias also maps cleanly to 'ivory')
+  const setClassic = await apiJson(srv.url, '/api/settings', {
+    method: 'POST',
+    body: { mapStyle: 'classic', mapTheme: 'ivory' },
+  });
+  assert.equal(setClassic.status, 200);
+  assert.equal(setClassic.data.settings.mapStyle, 'classic');
+  assert.equal(setClassic.data.settings.mapTheme, 'ivory');
+
+  // Upload two bots:
+  // 1) Explicit 2D visual style (legacy 'SHOGUN' migrates cleanly to 'leopard') + custom barrel/bullet/tread colors
+  const firingCode = `function onTick(state) { return { throttle: 0.4, turn: 0.1, shoot: state.me.fireCooldown === 0 }; }`;
+  const shogunRes = await apiJson(srv.url, '/api/bots', {
+    method: 'POST',
+    body: {
+      name: 'LeopardUnit',
+      color: '#22C55E',
+      accentColor: '#BEF264',
+      chassisStyle: 'SHOGUN',
+      treadStyle: 'NEON',
+      barrelColor: '#38BDF8',
+      bulletColor: '#F43F5E',
+      treadColor: '#A855F7',
+      code: firingCode,
+    },
+  });
+  assert.equal(shogunRes.status, 200);
+  assert.equal(shogunRes.data.bot.chassisStyle, 'leopard');
+  assert.equal(shogunRes.data.bot.treadStyle, 'neon');
+  assert.equal(shogunRes.data.bot.barrelColor, '#38bdf8');
+  assert.equal(shogunRes.data.bot.bulletColor, '#f43f5e');
+  assert.equal(shogunRes.data.bot.treadColor, '#a855f7');
+
+  // 2) Invalid style & color inputs normalize cleanly to auto / ''
+  const autoRes = await apiJson(srv.url, '/api/bots', {
+    method: 'POST',
+    body: {
+      name: 'AutoUnit',
+      chassisStyle: 'nonexistent_model',
+      treadStyle: 'warp_drive',
+      barrelColor: 'not-a-hex',
+      bulletColor: 'auto',
+      treadColor: '#fff',
+      code: PASSIVE_DUCK_CODE,
+    },
+  });
+  assert.equal(autoRes.status, 200);
+  assert.equal(autoRes.data.bot.chassisStyle, 'auto');
+  assert.equal(autoRes.data.bot.treadStyle, 'auto');
+  assert.equal(autoRes.data.bot.barrelColor, '');
+  assert.equal(autoRes.data.bot.bulletColor, '');
+  assert.equal(autoRes.data.bot.treadColor, '');
+
+  // Verify room listing preserves all 5 visual style fields
+  const roomState = (await apiJson(srv.url, '/api/room')).data;
+  const listedShogun = roomState.bots.find((b) => b.id === shogunRes.data.id);
+  assert.equal(listedShogun?.chassisStyle, 'leopard');
+  assert.equal(listedShogun?.treadStyle, 'neon');
+  assert.equal(listedShogun?.barrelColor, '#38bdf8');
+  assert.equal(listedShogun?.bulletColor, '#f43f5e');
+  assert.equal(listedShogun?.treadColor, '#a855f7');
+
+  // Capture live combat_frame (including map metadata & a live bullet fired by ShogunUnit)
+  const framesPromise = waitForWsEvent(
+    `ws://127.0.0.1:${srv.port}/ws`,
+    (m, all) =>
+      m.type === 'combat_frame' &&
+      all.some((ev) => ev.type === 'combat_frame' && ev.frame?.map) &&
+      Array.isArray(m.frame?.bullets) &&
+      m.frame.bullets.some((b) => b.ownerId === shogunRes.data.id),
+    8000
+  );
+  const startRes = await apiJson(srv.url, '/api/control', { method: 'POST', body: { action: 'quick_bout' } });
+  assert.equal(startRes.status, 200);
+
+  const { matched: bulletFrameMsg, events } = await framesPromise;
+  const mapFrame = events.find((ev) => ev.type === 'combat_frame' && ev.frame?.map)?.frame;
+  const liveFrame = bulletFrameMsg.frame;
+
+  // Classic 2D map invariants: zero diorama / solidCells / destructible walls
+  assert.ok(mapFrame?.map, 'initial combat_frame must carry map');
+  assert.equal(mapFrame.map.style, 'classic');
+  assert.equal(mapFrame.map.theme, 'ivory');
+  assert.equal(mapFrame.map.diorama, undefined, 'classic 2D map must not emit diorama metadata');
+  assert.equal(mapFrame.map.solidCells, undefined, 'classic 2D map must not emit solidCells');
+  assert.ok(
+    Array.isArray(mapFrame.map.walls) && mapFrame.map.walls.every((w) => !w.destructible),
+    'classic 2D map must contain zero destructible walls'
+  );
+
+  // Zero weather / destructibles / mines on live combat_frame; laser arrays preserved
+  assert.equal(liveFrame.mines, undefined, 'live combat_frame must not contain mines');
+  assert.equal(liveFrame.weather, undefined, 'live combat_frame must not contain weather');
+  assert.equal(liveFrame.destroyedWallIds, undefined, 'live combat_frame must not contain destroyedWallIds');
+  assert.equal(liveFrame.damagedWalls, undefined, 'live combat_frame must not contain damagedWalls');
+  assert.ok(Array.isArray(liveFrame.laserWarnings), 'live combat_frame must preserve laserWarnings for 3-bounce laser');
+  assert.ok(Array.isArray(liveFrame.laserBeams), 'live combat_frame must preserve laserBeams for 3-bounce laser');
+
+  // Verify full style propagation on live tank snapshots & bullet snapshot
+  const shogunTank = liveFrame.tanks.find((tk) => tk.id === shogunRes.data.id);
+  const autoTank = liveFrame.tanks.find((tk) => tk.id === autoRes.data.id);
+  assert.equal(shogunTank?.chassisStyle, 'leopard');
+  assert.equal(typeof shogunTank?.turretAngle, 'number');
+  assert.equal(shogunTank?.treadStyle, 'neon');
+  assert.equal(shogunTank?.barrelColor, '#38bdf8');
+  assert.equal(shogunTank?.bulletColor, '#f43f5e');
+  assert.equal(shogunTank?.treadColor, '#a855f7');
+  assert.equal(typeof shogunTank?.cloakTicks, 'number');
+  assert.equal(typeof shogunTank?.ammoBoostTicks, 'number');
+  assert.equal(typeof shogunTank?.laserChargeTicks, 'number');
+  assert.equal(shogunTank?.stunTicks, undefined, 'tank snapshot must omit removed stunTicks');
+  assert.equal(shogunTank?.surfaceZone, undefined, 'tank snapshot must omit removed surfaceZone');
+
+  assert.ok(
+    ['classic', 'abrams', 'leopard', 't90m', 'ztz99a', 'tiger', 'merkava', 'challenger', 'leclerc'].includes(autoTank?.chassisStyle),
+    `auto tank must resolve to concrete 2D chassisStyle, got ${autoTank?.chassisStyle}`
+  );
+  assert.ok(
+    ['classic', 'neon', 'spark', 'frost', 'flame', 'pixel', 'stealth'].includes(autoTank?.treadStyle),
+    `auto tank must resolve to concrete 2D treadStyle, got ${autoTank?.treadStyle}`
+  );
+  assert.equal(autoTank?.barrelColor, '');
+  assert.equal(autoTank?.bulletColor, '');
+  assert.equal(autoTank?.treadColor, '');
+
+  const shogunBullet = liveFrame.bullets.find((b) => b.ownerId === shogunRes.data.id);
+  assert.equal(shogunBullet?.bulletColor, '#f43f5e', 'fired bullet must inherit custom bulletColor');
+
+  // Confirm preserved 10-crate pool & 4-bounce unlimited laser rules in simulation constants
+  const { CRATE_KINDS, buildPublicRules } = await import('../src/shared/simulation.js');
+  assert.equal(CRATE_KINDS.length, 10);
+  assert.equal(CRATE_KINDS.includes('MINE'), false);
+  const rules = buildPublicRules();
+  assert.equal(rules.laserBounces, 4);
+  assert.equal(rules.laserMaxRange, null);
+  assert.equal(rules.laserChargeTicks, 15);
+
+  await apiJson(srv.url, '/api/control', { method: 'POST', body: { action: 'stop_series' } });
+});
+
+test('Host account system & disk persistence survive server restart / LAN IP change and support click-to-inspect code editing', async (t) => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'tca-store-'));
+  const storePath = path.join(tmpDir, 'arena-store.json');
+  t.after(() => {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  });
+
+  const botCodeV1 = `function onTick(state, memory, utils) { return { throttle: 0.4, turn: 0.2, turretTurn: -0.5, shoot: false }; }`;
+  const botCodeV2 = `function onTick(state, memory, utils) { return { throttle: 0.8, turn: 0, aimAngle: 1.2, shoot: true }; }`;
+
+  // === Server Lifecycle 1 ===
+  const srv1 = await createArenaServer({ port: 0, host: '127.0.0.1', storePath });
+  let accountId;
+  let sessionToken;
+  let deployedBotId;
+  try {
+    // 1. Create a PIN-protected host account
+    const loginRes = await apiJson(srv1.url, '/api/accounts/login', {
+      method: 'POST',
+      body: { username: '老王装甲厂', pin: '2026' },
+    });
+    assert.equal(loginRes.status, 200);
+    assert.equal(loginRes.data.ok, true);
+    assert.equal(loginRes.data.created, true);
+    assert.equal(loginRes.data.account.hasPin, true);
+    accountId = loginRes.data.account.accountId;
+    sessionToken = loginRes.data.sessionToken;
+
+    // Wrong PIN must be rejected
+    const badPin = await apiJson(srv1.url, '/api/accounts/login', {
+      method: 'POST',
+      body: { username: '老王装甲厂', pin: '9999' },
+    });
+    assert.equal(badPin.status, 403);
+
+    // 2. Save multi-tank garage to host disk
+    const saveGarageRes = await apiJson(srv1.url, '/api/accounts/garage', {
+      method: 'POST',
+      body: {
+        accountId,
+        sessionToken,
+        activeSlotId: 'slot-classic',
+        slots: [
+          {
+            slotId: 'slot-classic',
+            name: '经典一号',
+            chassisStyle: 'classic',
+            color: '#2f6f4e',
+            accentColor: '#8fbc94',
+            code: botCodeV1,
+          },
+          {
+            slotId: 'slot-abrams',
+            name: 'M1A2 突击',
+            chassisStyle: 'abrams',
+            color: '#c93424',
+            accentColor: '#f2d3a8',
+            code: botCodeV2,
+          },
+        ],
+      },
+    });
+    assert.equal(saveGarageRes.status, 200);
+    assert.equal(saveGarageRes.data.ok, true);
+
+    // 3. Deploy a tank owned by this account
+    const uploadRes = await apiJson(srv1.url, '/api/bots', {
+      method: 'POST',
+      body: {
+        accountId,
+        sessionToken,
+        name: '经典一号',
+        author: '老王装甲厂',
+        chassisStyle: 'classic',
+        color: '#2f6f4e',
+        accentColor: '#8fbc94',
+        code: botCodeV1,
+      },
+    });
+    assert.equal(uploadRes.status, 200);
+    deployedBotId = uploadRes.data.id;
+  } finally {
+    await srv1.close();
+  }
+
+  assert.equal(fs.existsSync(storePath), true, 'Host store JSON must be atomically written to disk');
+
+  // === Server Lifecycle 2 (simulates host restart OR LAN IP change!) ===
+  const srv2 = await createArenaServer({ port: 0, host: '127.0.0.1', storePath });
+  t.after(async () => srv2.close());
+
+  // 1. Account directory & deployed bot automatically restored on boot!
+  const accountsRes = await apiJson(srv2.url, '/api/accounts');
+  assert.equal(accountsRes.status, 200);
+  assert.equal(accountsRes.data.accounts.length, 1);
+  assert.equal(accountsRes.data.accounts[0].username, '老王装甲厂');
+  assert.equal(accountsRes.data.accounts[0].tankCount, 2);
+
+  const roomRes = await apiJson(srv2.url, '/api/room');
+  assert.equal(roomRes.status, 200);
+  const restoredBot = roomRes.data.bots.find((b) => b.id === deployedBotId);
+  assert.ok(restoredBot, 'Deployed bot must survive server restart on host');
+  assert.equal(restoredBot.chassisStyle, 'classic');
+
+  // 2. Re-login from a fresh browser (new LAN IP, empty localStorage) with username + PIN restores entire garage!
+  const reloginRes = await apiJson(srv2.url, '/api/accounts/login', {
+    method: 'POST',
+    body: { username: '老王装甲厂', pin: '2026' },
+  });
+  assert.equal(reloginRes.status, 200);
+  assert.equal(reloginRes.data.created, false);
+  assert.equal(reloginRes.data.account.slots.length, 2);
+  assert.equal(reloginRes.data.account.slots[1].chassisStyle, 'abrams');
+  const freshToken = reloginRes.data.sessionToken;
+
+  // 2b. Verify GET /api/accounts/garage restores session on page reload (and rejects DELETE with Allow: GET, POST)
+  const getGarageRes = await apiJson(
+    srv2.url,
+    `/api/accounts/garage?accountId=${encodeURIComponent(accountId)}&sessionToken=${encodeURIComponent(freshToken)}`
+  );
+  assert.equal(getGarageRes.status, 200);
+  assert.equal(getGarageRes.data.ok, true);
+  assert.equal(getGarageRes.data.account.slots.length, 2);
+  assert.equal(getGarageRes.data.account.slots[1].chassisStyle, 'abrams');
+
+  const badMethodGarageRes = await fetch(`${srv2.url}/api/accounts/garage`, { method: 'DELETE' });
+  assert.equal(badMethodGarageRes.status, 405);
+  assert.equal(badMethodGarageRes.headers.get('allow'), 'GET, POST');
+
+  // 3. Click-to-inspect bot: unauthenticated visitor cannot steal PIN-protected owner's code
+  const guestInspect = await apiJson(srv2.url, '/api/bots/inspect', {
+    method: 'POST',
+    body: { botId: deployedBotId },
+  });
+  assert.equal(guestInspect.status, 200);
+  assert.equal(guestInspect.data.editable, false);
+  assert.equal(guestInspect.data.requiresOwnerLogin, true);
+  assert.equal(guestInspect.data.code, undefined);
+
+  // Owner inspecting with new sessionToken gets editable: true and can update code without old browser editToken!
+  const ownerInspect = await apiJson(srv2.url, '/api/bots/inspect', {
+    method: 'POST',
+    body: { botId: deployedBotId, accountId, sessionToken: freshToken },
+  });
+  assert.equal(ownerInspect.status, 200);
+  assert.equal(ownerInspect.data.editable, true);
+  assert.equal(ownerInspect.data.code, botCodeV1);
+
+  const hotUpdateRes = await apiJson(srv2.url, '/api/bots', {
+    method: 'POST',
+    body: {
+      botId: deployedBotId,
+      accountId,
+      sessionToken: freshToken,
+      name: '经典一号改',
+      chassisStyle: 'classic',
+      color: '#2f6f4e',
+      accentColor: '#8fbc94',
+      code: botCodeV2,
+    },
+  });
+  assert.equal(hotUpdateRes.status, 200);
+  assert.equal(hotUpdateRes.data.bot.name, '经典一号改');
+
+  // 4. Persisted PIN session survives host restart (original pre-restart sessionToken still works!)
+  const preRestartSessionCheck = await apiJson(
+    srv2.url,
+    `/api/accounts/garage?accountId=${encodeURIComponent(accountId)}&sessionToken=${encodeURIComponent(sessionToken)}`
+  );
+  assert.equal(
+    preRestartSessionCheck.status,
+    200,
+    'PIN-protected sessionToken must survive server restart cleanly without silent 401 logout'
+  );
+  assert.equal(preRestartSessionCheck.data.account.username, '老王装甲厂');
+
+  // 5. Strict duplicate-name prohibition: deploying a different slot with the same name returns 409 Conflict
+  const dupDeployRes = await apiJson(srv2.url, '/api/bots', {
+    method: 'POST',
+    body: {
+      slotId: 'slot-duplicate-attempt',
+      accountId,
+      sessionToken: freshToken,
+      name: '  经典一号改  ',
+      chassisStyle: 'tiger',
+      code: botCodeV1,
+    },
+  });
+  assert.equal(dupDeployRes.status, 409);
+  assert.equal(dupDeployRes.data.duplicateName, true);
+
+  // 6. Deploying a brand-new bot with slotId auto-mirrors into the account garage on disk even without POST /api/accounts/garage!
+  const thirdBotRes = await apiJson(srv2.url, '/api/bots', {
+    method: 'POST',
+    body: {
+      slotId: 'slot-tiger-auto',
+      accountId,
+      sessionToken: freshToken,
+      name: '虎式王牌',
+      chassisStyle: 'tiger',
+      code: botCodeV2,
+    },
+  });
+  assert.equal(thirdBotRes.status, 200);
+  assert.equal(thirdBotRes.data.updatedExisting, false);
+  const tigerBotId = thirdBotRes.data.id;
+
+  // Re-deploying the SAME slotId without botId seamlessly updates the original bot instead of spawning a duplicate!
+  const rebindBySlotRes = await apiJson(srv2.url, '/api/bots', {
+    method: 'POST',
+    body: {
+      slotId: 'slot-tiger-auto',
+      accountId,
+      sessionToken: freshToken,
+      name: '虎式王牌',
+      chassisStyle: 'tiger',
+      code: botCodeV1,
+    },
+  });
+  assert.equal(rebindBySlotRes.status, 200);
+  assert.equal(rebindBySlotRes.data.updatedExisting, true);
+  assert.equal(rebindBySlotRes.data.id, tigerBotId);
+
+  // Logging in immediately shows all 3 tanks (including auto-mirrored 虎式王牌!)
+  const afterDeployLogin = await apiJson(srv2.url, '/api/accounts/login', {
+    method: 'POST',
+    body: { username: '老王装甲厂', pin: '2026' },
+  });
+  assert.equal(afterDeployLogin.status, 200);
+  const slotNames = afterDeployLogin.data.account.slots.map((s) => s.name);
+  assert.ok(slotNames.includes('虎式王牌'), `Expected 虎式王牌 in account slots, got: ${slotNames.join(', ')}`);
+
+  // Deleting bot from arena detaches remoteBotId from account slot without erasing the saved script
+  const delRes = await apiJson(srv2.url, '/api/bots/delete', {
+    method: 'POST',
+    body: { botId: tigerBotId, accountId, sessionToken: freshToken },
+  });
+  assert.equal(delRes.status, 200);
+  const afterDelGarage = await apiJson(
+    srv2.url,
+    `/api/accounts/garage?accountId=${encodeURIComponent(accountId)}&sessionToken=${encodeURIComponent(freshToken)}`
+  );
+  const detachedTiger = afterDelGarage.data.account.slots.find((s) => s.name === '虎式王牌');
+  assert.ok(detachedTiger, 'Deleting from arena must keep tank script safely in account garage');
+  assert.equal(detachedTiger.remoteBotId, null);
 });

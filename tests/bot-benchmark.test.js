@@ -193,7 +193,7 @@ test('runBotBenchmark records deathCause and placement from simulation when cand
     assert.ok(Number.isInteger(r.placement) && r.placement >= 1 && r.placement <= 3);
     if (r.candidateStats && r.candidateStats.deaths > 0) {
       assert.ok(r.deathCause && typeof r.deathCause === 'object', 'Expected deathCause on killed round');
-      assert.ok(['bullet', 'mine', 'sudden_death'].includes(r.deathCause.cause));
+      assert.ok(['bullet', 'sudden_death'].includes(r.deathCause.cause));
       assert.equal(typeof r.deathCause.tick, 'number');
     }
   }

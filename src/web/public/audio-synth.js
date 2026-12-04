@@ -15,13 +15,18 @@ const MIN_THROTTLE_MS = 28;
  *   resume: () => Promise<boolean>,
  *   setMuted: (muted: boolean) => boolean,
  *   isMuted: () => boolean,
+ *   getAudioStream: () => MediaStream | null,
  *   playShoot: (weapon?: string) => void,
+ *   playLaserCharge: () => void,
  *   playBounce: (bounceCount?: number) => void,
  *   playShieldBreak: () => void,
- *   playMineDetonation: () => void,
  *   playExplosion: () => void,
  *   playSuddenDeathZap: () => void,
  *   playPickup: () => void,
+ *   playAmmoPickup: () => void,
+ *   playCloak: () => void,
+ *   playShockwave: () => void,
+ *   playBreacherBlast: () => void,
  *   playEmpPulse: () => void,
  *   playOverdrive: () => void,
  *   playBulletTime: () => void,
@@ -205,6 +210,13 @@ export function createAudioSynth({ initialMuted = false, captureStream = false }
       playNoiseBurst({ startTime: now + 0.02, duration: 0.24, filterType: 'bandpass', freqStart: 420, freqEnd: 1950, gainPeak: 0.24, q: 1.1 });
       return;
     }
+    if (weapon === 'BREACHER') {
+      // Heavy siege bunker-buster launch thump
+      playTone({ type: 'triangle', startTime: now, duration: 0.2, freqStart: 165, freqEnd: 38, gainPeak: 0.36, attack: 0.004 });
+      playTone({ type: 'sawtooth', startTime: now, duration: 0.14, freqStart: 120, freqEnd: 48, gainPeak: 0.16, attack: 0.004 });
+      playNoiseBurst({ startTime: now, duration: 0.16, filterType: 'lowpass', freqStart: 1200, freqEnd: 260, gainPeak: 0.28, q: 1.0 });
+      return;
+    }
     if (weapon === 'SCATTER') {
       playTone({ type: 'triangle', startTime: now, duration: 0.14, freqStart: 270, freqEnd: 62, gainPeak: 0.28 });
       playNoiseBurst({ startTime: now, duration: 0.12, filterType: 'bandpass', freqStart: 1500, freqEnd: 380, gainPeak: 0.24 });
@@ -231,14 +243,6 @@ export function createAudioSynth({ initialMuted = false, captureStream = false }
     playNoiseBurst({ startTime: now, duration: 0.22, filterType: 'highpass', freqStart: 2400, freqEnd: 650, gainPeak: 0.22, q: 1.5 });
   }
 
-  function playMineDetonation() {
-    if (!canPlay('mine', 80)) return;
-    const now = ctx.currentTime;
-    playTone({ type: 'sine', startTime: now, duration: 0.42, freqStart: 120, freqEnd: 28, gainPeak: 0.42 });
-    playTone({ type: 'sawtooth', startTime: now, duration: 0.28, freqStart: 95, freqEnd: 32, gainPeak: 0.2 });
-    playNoiseBurst({ startTime: now, duration: 0.45, filterType: 'lowpass', freqStart: 950, freqEnd: 140, gainPeak: 0.36, q: 0.8 });
-  }
-
   function playExplosion() {
     if (!canPlay('explosion', 70)) return;
     const now = ctx.currentTime;
@@ -259,6 +263,45 @@ export function createAudioSynth({ initialMuted = false, captureStream = false }
     const now = ctx.currentTime;
     playTone({ type: 'triangle', startTime: now, duration: 0.09, freqStart: 523.25, freqEnd: 587.33, gainPeak: 0.18 });
     playTone({ type: 'triangle', startTime: now + 0.075, duration: 0.13, freqStart: 783.99, freqEnd: 1046.5, gainPeak: 0.2 });
+  }
+
+  function playAmmoPickup() {
+    if (!canPlay('ammo_pickup', 70)) return;
+    const now = ctx.currentTime;
+    // Crisp metallic magazine lock click-clack + rising brass confirmation chime
+    playNoiseBurst({ startTime: now, duration: 0.045, filterType: 'highpass', freqStart: 2400, freqEnd: 1200, gainPeak: 0.18, q: 2.0 });
+    playTone({ type: 'square', startTime: now + 0.02, duration: 0.055, freqStart: 420, freqEnd: 680, gainPeak: 0.11, attack: 0.003 });
+    playNoiseBurst({ startTime: now + 0.065, duration: 0.05, filterType: 'bandpass', freqStart: 3000, freqEnd: 1800, gainPeak: 0.16, q: 2.4 });
+    playTone({ type: 'triangle', startTime: now + 0.085, duration: 0.14, freqStart: 660, freqEnd: 990, gainPeak: 0.2, attack: 0.005 });
+  }
+
+  function playCloak() {
+    if (!canPlay('cloak', 120)) return;
+    const now = ctx.currentTime;
+    // Sleek optical phase-shift stealth shimmer sweep
+    playTone({ type: 'sine', startTime: now, duration: 0.28, freqStart: 1240, freqEnd: 310, gainPeak: 0.16, attack: 0.01 });
+    playTone({ type: 'triangle', startTime: now + 0.03, duration: 0.3, freqStart: 1860, freqEnd: 620, gainPeak: 0.1, attack: 0.015 });
+    playNoiseBurst({ startTime: now + 0.01, duration: 0.26, filterType: 'bandpass', freqStart: 3400, freqEnd: 780, gainPeak: 0.14, q: 2.8 });
+  }
+
+  function playShockwave() {
+    if (!canPlay('shockwave', 100)) return;
+    const now = ctx.currentTime;
+    // Kinetic repulsion bass punch + bright metallic parry deflection ring
+    playTone({ type: 'sine', startTime: now, duration: 0.34, freqStart: 220, freqEnd: 42, gainPeak: 0.38, attack: 0.004 });
+    playTone({ type: 'triangle', startTime: now + 0.01, duration: 0.24, freqStart: 540, freqEnd: 140, gainPeak: 0.2, attack: 0.004 });
+    playTone({ type: 'sine', startTime: now + 0.015, duration: 0.26, freqStart: 980, freqEnd: 1480, gainPeak: 0.13, attack: 0.004 });
+    playNoiseBurst({ startTime: now, duration: 0.22, filterType: 'bandpass', freqStart: 1800, freqEnd: 420, gainPeak: 0.24, q: 1.4 });
+  }
+
+  function playBreacherBlast() {
+    if (!canPlay('breacher_blast', 90)) return;
+    const now = ctx.currentTime;
+    // Heavy bunker-buster low-end demolition thump + roaring concussive crackle
+    playTone({ type: 'sine', startTime: now, duration: 0.46, freqStart: 135, freqEnd: 26, gainPeak: 0.44, attack: 0.004 });
+    playTone({ type: 'sawtooth', startTime: now, duration: 0.3, freqStart: 110, freqEnd: 34, gainPeak: 0.22, attack: 0.005 });
+    playNoiseBurst({ startTime: now, duration: 0.48, filterType: 'lowpass', freqStart: 1650, freqEnd: 140, gainPeak: 0.36, q: 0.9 });
+    playNoiseBurst({ startTime: now + 0.03, duration: 0.24, filterType: 'bandpass', freqStart: 2200, freqEnd: 520, gainPeak: 0.2, q: 1.2 });
   }
 
   function playEmpPulse() {
@@ -298,6 +341,14 @@ export function createAudioSynth({ initialMuted = false, captureStream = false }
       playTone({ type: 'triangle', startTime: now + offset, duration, freqStart: freq, freqEnd: freq, gainPeak: 0.2, attack: 0.01 });
       playTone({ type: 'sine', startTime: now + offset, duration, freqStart: freq * 0.5, freqEnd: freq * 0.5, gainPeak: 0.1, attack: 0.01 });
     });
+  }
+
+  function playLaserCharge() {
+    if (!canPlay('laser_charge', 90)) return;
+    const now = ctx.currentTime;
+    // Snappy 0.23s rising infrared lock-on whine matching the 15-tick (0.25s) laser charge-up
+    playTone({ type: 'sine', startTime: now, duration: 0.23, freqStart: 360, freqEnd: 1520, gainPeak: 0.14, attack: 0.01 });
+    playTone({ type: 'triangle', startTime: now + 0.025, duration: 0.2, freqStart: 720, freqEnd: 2160, gainPeak: 0.085, attack: 0.015 });
   }
 
   function playCountdownTick(urgent = false) {
@@ -348,12 +399,16 @@ export function createAudioSynth({ initialMuted = false, captureStream = false }
     isMuted,
     getAudioStream,
     playShoot,
+    playLaserCharge,
     playBounce,
     playShieldBreak,
-    playMineDetonation,
     playExplosion,
     playSuddenDeathZap,
     playPickup,
+    playAmmoPickup,
+    playCloak,
+    playShockwave,
+    playBreacherBlast,
     playEmpPulse,
     playOverdrive,
     playBulletTime,
