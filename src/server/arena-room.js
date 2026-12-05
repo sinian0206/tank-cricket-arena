@@ -1661,6 +1661,7 @@ export function createArenaRoom(options) {
           turretTurn: res.turretTurn ?? null,
           aimAngle: res.aimAngle ?? null,
           shoot: Boolean(res.shoot),
+          useItem: Boolean(res.useItem),
           taunt: res.taunt ?? '',
           debugDraw: res.debugDraw ?? [],
         };

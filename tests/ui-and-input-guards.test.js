@@ -446,6 +446,10 @@ describe('tactical-renderer.js snapshot interpolation', () => {
       formatTankDisplayLabel({ id: 'bot-4', name: '游侠', specialWeapon: 'NORMAL', overheated: false }),
       '游侠'
     );
+    assert.equal(
+      formatTankDisplayLabel({ id: 'bot-5', name: '脉冲手', specialWeapon: 'LASER', tacticalItem: 'EMP', overheated: false }),
+      '脉冲手 [LASER] [+EMP]'
+    );
   });
 });
 
@@ -1313,11 +1317,11 @@ describe('HTTP static assets, offline constraints, HTML & CSS guards', () => {
       assert.match(arenaCss, /\.kill-toast\[data-kind="breacher"\]/);
       assert.match(arenaCss, /\.stage-broadcast-bar\s*\{/);
 
-      // Verify 4-bounce unlimited laser UI labels & zero stale 三跳 remnants
-      assert.ok(arenaViewJs.includes('四跳蓄力激光'), 'arena-view.js must label LASER as 四跳蓄力激光');
-      assert.ok(workbenchJs.includes('四跳蓄力激光'), 'workbench.js must label LASER as 四跳蓄力激光');
+      // Verify 3-bounce unlimited laser UI labels & zero stale 四跳 remnants
+      assert.ok(arenaViewJs.includes('三跳蓄力激光'), 'arena-view.js must label LASER as 三跳蓄力激光');
+      assert.ok(workbenchJs.includes('三跳蓄力激光'), 'workbench.js must label LASER as 三跳蓄力激光');
       for (const route of ['/arena', '/', '/arena-view.js', '/workbench.js']) {
-        assert.doesNotMatch(bodies.get(route), /三跳|3跳/, `${route} must contain zero stale 三跳 laser labels`);
+        assert.doesNotMatch(bodies.get(route), /四跳|4跳/, `${route} must contain zero stale 四跳 laser labels`);
       }
     } finally {
       await server.close();

@@ -66,7 +66,7 @@ const MODE_DESCRIPTIONS = {
 const WEAPON_LABELS = {
   SHIELD: '护盾',
   SCATTER: '散弹',
-  LASER: '四跳蓄力激光',
+  LASER: '三跳蓄力激光',
   HOMING: '追踪导弹',
   OVERDRIVE: '涡轮过载',
   EMP: '电磁冲击',
@@ -409,7 +409,7 @@ function formatKillEvent(ev, snapshot, room) {
     badgeText = '斥力反杀';
   } else if (cause.includes('laser')) {
     kind = 'ricochet';
-    badgeText = bounces > 0 ? `${bounces}跳激光穿透` : '四跳激光穿透';
+    badgeText = bounces > 0 ? `${bounces}跳激光穿透` : '三跳激光穿透';
   } else if (cause.includes('homing')) {
     kind = 'ricochet';
     badgeText = '追踪导弹锁定';
@@ -470,7 +470,7 @@ function playEventSounds(events, synth) {
       const pickupKind = String(ev.kind || ev.powerupKind || '').toUpperCase();
       if (pickupKind === 'OVERDRIVE') {
         synth.playOverdrive?.();
-      } else if (pickupKind !== 'AMMO_BOX' && pickupKind !== 'CLOAK' && pickupKind !== 'SHOCKWAVE') {
+      } else if (pickupKind !== 'AMMO_BOX' && pickupKind !== 'CLOAK') {
         synth.playPickup();
       }
     } else if (type === 'sudden_death_zap' || type === 'sudden_death') {
@@ -759,6 +759,8 @@ function initArenaPage() {
         overdrive: Number(t.overdriveTicks ?? 0) > 0,
         cloak: Number(t.cloakTicks ?? 0) > 0,
         ammoBoost: Number(t.ammoBoostTicks ?? 0) > 0,
+        ammoCapBoost: Number(t.ammoCapBoostTicks ?? 0) > 0,
+        tacticalItem: t.tacticalItem || null,
         team: t.team || null,
         overheated: Boolean(t.overheated),
         kills: Number(t.kills ?? 0),
@@ -783,6 +785,8 @@ function initArenaPage() {
         overdrive: false,
         cloak: false,
         ammoBoost: false,
+        ammoCapBoost: false,
+        tacticalItem: null,
         team: null,
         overheated: Boolean(b.overheated),
         kills: Number(b.kills ?? 0),
@@ -792,7 +796,7 @@ function initArenaPage() {
     const sig = items
       .map(
         (t) =>
-          `${t.id}:${t.color}:${t.accent}:${t.bulletColor}:${t.alive ? 1 : 0}:${t.shield ? 1 : 0}:${t.weapon}:${t.overdrive ? 1 : 0}:${t.cloak ? 1 : 0}:${t.ammoBoost ? 1 : 0}:${t.team || ''}:${t.overheated ? 1 : 0}:${t.kills}`
+          `${t.id}:${t.color}:${t.accent}:${t.bulletColor}:${t.alive ? 1 : 0}:${t.shield ? 1 : 0}:${t.weapon}:${t.overdrive ? 1 : 0}:${t.cloak ? 1 : 0}:${t.ammoBoost ? 1 : 0}:${t.ammoCapBoost ? 1 : 0}:${t.tacticalItem || ''}:${t.team || ''}:${t.overheated ? 1 : 0}:${t.kills}`
       )
       .join('|');
     if (sig === state.lastHudStripSig) {
@@ -817,7 +821,13 @@ function initArenaPage() {
         const shieldBadge = t.shield ? '<span class="badge badge-accent">护盾</span>' : '';
         const overdriveBadge = t.overdrive ? '<span class="badge badge-warning">⚡过载</span>' : '';
         const cloakBadge = t.cloak ? '<span class="badge badge-cloak">隐身</span>' : '';
-        const ammoBadge = t.ammoBoost ? '<span class="badge badge-ammo">速装</span>' : '';
+        const ammoBadge = t.ammoBoost
+          ? '<span class="badge badge-ammo">速装+2</span>'
+          : t.ammoCapBoost
+            ? '<span class="badge badge-ammo">弹仓+2</span>'
+            : '';
+        const itemLabel = t.tacticalItem ? WEAPON_LABELS[t.tacticalItem] || t.tacticalItem : '';
+        const itemBadge = itemLabel ? `<span class="badge badge-accent">持:${escapeHtml(itemLabel)}</span>` : '';
         const weaponName = t.weapon && t.weapon !== 'NORMAL' ? WEAPON_LABELS[t.weapon] || t.weapon : '';
         const weaponTone = t.weapon === 'BREACHER' ? 'badge-breacher' : 'badge-warning';
         const weaponBadge = weaponName ? `<span class="badge ${weaponTone}">${escapeHtml(weaponName)}</span>` : '';
@@ -830,6 +840,7 @@ function initArenaPage() {
             ${overdriveBadge}
             ${cloakBadge}
             ${ammoBadge}
+            ${itemBadge}
             ${weaponBadge}
             ${heatBadge}
             <span class="hud-chip-meta">${statusText} · ${t.kills}杀</span>

@@ -82,10 +82,10 @@ describe('bot-api-spec single-source parity', () => {
       assert.ok(RULES_DOC[key].desc.length > 0);
     }
 
-    assert.equal(runtimeRuleKeys.size, 36, 'Expected exact 36 public rule keys');
+    assert.equal(runtimeRuleKeys.size, 40, 'Expected exact 40 public rule keys');
     assert.equal(publicRules.turretTurnSpeed, 5.4);
-    assert.equal(publicRules.laserBounces, 4);
-    assert.equal(publicRules.laserChargeTicks, 15);
+    assert.equal(publicRules.laserBounces, 3);
+    assert.equal(publicRules.laserChargeTicks, 10);
     assert.equal(publicRules.laserCooldownTicks, 30);
     assert.equal(publicRules.laserMaxRange, null);
     assert.equal(publicRules.laserHitRadius, 2);
@@ -94,10 +94,14 @@ describe('bot-api-spec single-source parity', () => {
     assert.equal(publicRules.empRadius, 165);
     assert.equal(publicRules.homingTurnRate, 2.35);
     assert.equal(publicRules.ammoBoostTicks, 300);
+    assert.equal(publicRules.ammoCapBoostTicks, 600);
+    assert.equal(publicRules.ammoCapBonus, 2);
+    assert.equal(publicRules.tacticalItemTicks, 600);
     assert.equal(publicRules.cloakTicks, 270);
     assert.equal(publicRules.cloakRevealRadius, 115);
     assert.equal(publicRules.shockwaveRadius, 155);
     assert.equal(publicRules.breacherSpeed, 440);
+    assert.equal(publicRules.breacherBounces, 2);
     assert.equal(publicRules.breacherBlastRadius, 46);
     assert.equal('lightningStunTicks' in publicRules, false);
     assert.equal('mineArmTicks' in publicRules, false);
@@ -184,6 +188,8 @@ describe('buildAiPromptText, starter templates, and v2 reference strategy benchm
       'CLOAK',
       'SHOCKWAVE',
       'BREACHER',
+      'useItem',
+      'tacticalItem',
       'state.allies',
       'state.laserWarnings',
       'team_clash',

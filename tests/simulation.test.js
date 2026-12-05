@@ -92,6 +92,7 @@ describe('simulation config and action sanitization', () => {
       throttle: 99,
       turn: -5,
       shoot: 1,
+      useItem: 1,
       taunt: '12345678901234567890',
       debugDraw: [
         { type: 'line', x1: 0, y1: 0, x2: 100, y2: 100, color: '#fff' },
@@ -108,6 +109,7 @@ describe('simulation config and action sanitization', () => {
     assert.equal(clean.throttle, 1);
     assert.equal(clean.turn, -1);
     assert.equal(clean.shoot, true);
+    assert.equal(clean.useItem, true);
     assert.equal(clean.taunt.length, 14);
     assert.equal(clean.debugDraw.length, 6);
 
@@ -118,6 +120,7 @@ describe('simulation config and action sanitization', () => {
       turretTurn: null,
       aimAngle: null,
       shoot: false,
+      useItem: false,
       taunt: '',
       debugDraw: [],
     });
@@ -614,7 +617,7 @@ describe('Bot API v2 state, rules, events, and telemetry', () => {
     assert.equal('mineTriggerRadius' in defaultRules, false);
     assert.equal('mineVisibleRadius' in defaultRules, false);
     assert.equal(defaultRules.decisionIntervalTicks, DEFAULT_SIM_CONFIG.botDecisionInterval);
-    assert.equal(defaultRules.suddenDeathStartTick, (1.2 + 75 - 18) * 60);
+    assert.equal(defaultRules.suddenDeathStartTick, (1.2 + 75 - 24) * 60);
 
     const customRules = buildPublicRules({
       maxAmmo: 8,
@@ -1153,24 +1156,24 @@ describe('Wave 6 power-ups, 4-bounce unlimited telegraphed laser, and team_clash
           chargeStartTick = stepRes.tick;
           const tA = snap.tanks.find((x) => x.id === 'bot-a');
           chargeStartPose = { x: tA.x, y: tA.y, angle: tA.angle };
-          assert.equal(ev.chargeTicks, 15);
+          assert.equal(ev.chargeTicks, 10);
           assert.equal(snap.laserWarnings.length, 1);
-          assert.equal(snap.laserWarnings[0].ticksRemaining, 15);
-          assert.equal(ev.points.length, 6, '4-bounce unlimited laser must complete all 5 segments / 6 vertices');
-          assert.equal(ev.bounces, 4);
+          assert.equal(snap.laserWarnings[0].ticksRemaining, 10);
+          assert.equal(ev.points.length, 5, '3-bounce unlimited laser must complete all 4 segments / 5 vertices');
+          assert.equal(ev.bounces, 3);
           assert.equal(snap.tanks.find((x) => x.id === 'bot-b').alive, true, 'Target must remain alive during telegraph');
           const bView = sim.getPublicStateForBot('bot-b');
           assert.equal(bView.laserWarnings.length, 1);
           assert.equal(bView.laserWarnings[0].isMine, false);
-          assert.equal(bView.enemies[0].laserChargeTicks, 15);
+          assert.equal(bView.enemies[0].laserChargeTicks, 10);
         }
         if (ev.type === 'laser_beam') {
           laserEvent = ev;
           laserShotTick = stepRes.tick;
           beamBounceCount = ev.bounces;
-          assert.equal(laserShotTick - chargeStartTick, 15, 'Laser must discharge exactly 15 ticks after charge lock');
-          assert.equal(ev.points.length, 6);
-          assert.equal(ev.bounces, 4);
+          assert.equal(laserShotTick - chargeStartTick, 10, 'Laser must discharge exactly 10 ticks after charge lock');
+          assert.equal(ev.points.length, 5);
+          assert.equal(ev.bounces, 3);
           assert.equal(snap.laserWarnings.length, 0);
           assert.equal(snap.laserBeams.length, 1);
           assert.equal(snap.laserBeams[0].ttlTicks, 28);
@@ -1182,7 +1185,7 @@ describe('Wave 6 power-ups, 4-bounce unlimited telegraphed laser, and team_clash
         }
       }
 
-      if (chargeStartTick > 0 && stepRes.tick > chargeStartTick && stepRes.tick < chargeStartTick + 15) {
+      if (chargeStartTick > 0 && stepRes.tick > chargeStartTick && stepRes.tick < chargeStartTick + 10) {
         const tA = snap.tanks.find((x) => x.id === 'bot-a');
         assert.equal(tA.x, chargeStartPose.x, 'Charging tank must stay braced on X');
         assert.equal(tA.y, chargeStartPose.y, 'Charging tank must stay braced on Y');
@@ -1199,7 +1202,7 @@ describe('Wave 6 power-ups, 4-bounce unlimited telegraphed laser, and team_clash
     assert.equal(verifiedBracedDuringCharge, true, 'Expected shooter to remain immobilized during charge-up');
     assert.ok(laserEvent, 'Expected laser_beam discharge event');
     assert.equal(firedWithZeroAmmo, true, 'Expected LASER to charge & fire even when ammo === 0');
-    assert.equal(beamBounceCount, 4);
+    assert.equal(beamBounceCount, 3);
     const resA = sim.getResult();
     assert.equal(resA.winnerId, 'bot-a');
     assert.equal(resA.statsByBot['bot-b'].deathCause?.weapon, 'LASER');
@@ -1304,7 +1307,7 @@ describe('Wave 6 power-ups, 4-bounce unlimited telegraphed laser, and team_clash
       if (b.laserWarnings.length > 0 && b.me.alive) {
         dodgeSawWarning = true;
         const pts = b.laserWarnings[0].points;
-        // Pick candidate direction maximizing clearance from ALL segments of the locked 4-bounce warning beam.
+        // Pick candidate direction maximizing clearance from ALL segments of the locked 3-bounce warning beam.
         let bestAng = b.me.angle;
         let bestMinClear = -1;
         for (let k = 0; k < 16; k++) {
@@ -1332,6 +1335,10 @@ describe('Wave 6 power-ups, 4-bounce unlimited telegraphed laser, and team_clash
           }
         }
         cmdB = utils.moveTowardAngle(b.me, bestAng);
+      } else if (b.me.alive && a.me.alive) {
+        // Pre-orient hull perpendicular to shooter so bot-b can burst sideways within the tight 10-tick telegraph.
+        const perp = utils.normalizeAngle(Math.atan2(a.me.y - b.me.y, a.me.x - b.me.x) + Math.PI * 0.5);
+        cmdB = utils.turnToward(b.me, perp);
       }
 
       const stepRes = dodgeSim.step({ 'bot-a': cmdA, 'bot-b': cmdB });
@@ -1424,12 +1431,12 @@ describe('Wave 6 power-ups, 4-bounce unlimited telegraphed laser, and team_clash
       31
     );
     const wideRules = wideSim.getPublicStateForBot('bot-a').rules;
-    assert.equal(wideRules.laserBounces, 4);
+    assert.equal(wideRules.laserBounces, 3);
     assert.equal(wideRules.laserMaxRange, null);
 
     let wideLaserEvent = null;
     let wideBeamLength = 0;
-    let wideFourBounceKill = false;
+    let wideThreeBounceKill = false;
     let lockedWideAim = null;
     for (let t = 0; t < 450 && !wideLaserEvent; t++) {
       const a = wideSim.getPublicStateForBot('bot-a');
@@ -1444,7 +1451,7 @@ describe('Wave 6 power-ups, 4-bounce unlimited telegraphed laser, and team_clash
           cmdA = utils.driveTowardPoint(a.me, wp);
         }
       } else if (a.me.specialWeapon === 'LASER' && b.me.alive) {
-        // Search once (while stationary) for an angle whose 4th bounce (5th segment, index 4)
+        // Search once (while stationary) for an angle whose 3rd bounce (4th segment, index 3)
         // hits closest to bot-b's center without hitting earlier segments or self.
         if (lockedWideAim === null) {
           const muzzleOffset = a.me.radius + 2;
@@ -1456,12 +1463,12 @@ describe('Wave 6 power-ups, 4-bounce unlimited telegraphed laser, and team_clash
               { x: a.me.x + Math.cos(ang) * muzzleOffset, y: a.me.y + Math.sin(ang) * muzzleOffset },
               ang,
               a.map,
-              { maxBounces: 4, maxDist: 20000 }
+              { maxBounces: 3, maxDist: 20000 }
             );
-            if (tr.segments.length !== 5) continue;
+            if (tr.segments.length !== 4) continue;
             let hitsEarlier = false;
             let hitsSelf = false;
-            let seg4Dist = Infinity;
+            let seg3Dist = Infinity;
             for (let s = 0; s < tr.segments.length; s++) {
               const seg = tr.segments[s];
               const sx = seg.x2 - seg.x1;
@@ -1470,8 +1477,8 @@ describe('Wave 6 power-ups, 4-bounce unlimited telegraphed laser, and team_clash
               if (lenSq < 1e-6) continue;
               const tb = Math.max(0, Math.min(1, ((b.me.x - seg.x1) * sx + (b.me.y - seg.y1) * sy) / lenSq));
               const db = Math.hypot(b.me.x - (seg.x1 + tb * sx), b.me.y - (seg.y1 + tb * sy));
-              if (s === 4) {
-                seg4Dist = db;
+              if (s === 3) {
+                seg3Dist = db;
               } else if (db <= b.me.radius + 3) {
                 hitsEarlier = true;
                 break;
@@ -1485,12 +1492,12 @@ describe('Wave 6 power-ups, 4-bounce unlimited telegraphed laser, and team_clash
                 }
               }
             }
-            if (!hitsEarlier && !hitsSelf && seg4Dist <= b.me.radius && seg4Dist < bestDist) {
-              bestDist = seg4Dist;
+            if (!hitsEarlier && !hitsSelf && seg3Dist <= b.me.radius && seg3Dist < bestDist) {
+              bestDist = seg3Dist;
               bestAng = ang;
             }
           }
-          assert.ok(bestAng !== null, 'Expected a valid 4-bounce firing angle onto bot-b in 1200x800 arena');
+          assert.ok(bestAng !== null, 'Expected a valid 3-bounce firing angle onto bot-b in 1200x800 arena');
           lockedWideAim = bestAng;
         }
         const diff = utils.angleDiff(a.me.angle, lockedWideAim);
@@ -1514,17 +1521,17 @@ describe('Wave 6 power-ups, 4-bounce unlimited telegraphed laser, and team_clash
             );
           }
         }
-        if (ev.type === 'kill' && ev.weapon === 'LASER' && ev.bounces === 4 && ev.victimId === 'bot-b') {
-          wideFourBounceKill = true;
+        if (ev.type === 'kill' && ev.weapon === 'LASER' && ev.bounces === 3 && ev.victimId === 'bot-b') {
+          wideThreeBounceKill = true;
         }
       }
     }
 
     assert.ok(wideLaserEvent, 'Expected wide-arena laser_beam discharge');
-    assert.equal(wideLaserEvent.bounces, 4, 'Expected all 4 wall reflections on wide arena');
-    assert.equal(wideLaserEvent.points.length, 6, 'Expected 6 vertices (5 full segments) with zero range truncation');
-    assert.ok(wideBeamLength > 1200, `Expected unlimited 4-bounce beam length > 1200px, got ${wideBeamLength.toFixed(1)}px`);
-    assert.equal(wideFourBounceKill, true, 'Expected 4th-bounce segment (bounces === 4) to eliminate bot-b');
+    assert.equal(wideLaserEvent.bounces, 3, 'Expected all 3 wall reflections on wide arena');
+    assert.equal(wideLaserEvent.points.length, 5, 'Expected 5 vertices (4 full segments) with zero range truncation');
+    assert.ok(wideBeamLength > 1200, `Expected unlimited 3-bounce beam length > 1200px, got ${wideBeamLength.toFixed(1)}px`);
+    assert.equal(wideThreeBounceKill, true, 'Expected 3rd-bounce segment (bounces === 3) to eliminate bot-b');
   });
 
   it('applies OVERDRIVE speed/turn/fire-rate multipliers and expires cleanly after 300 ticks', () => {
@@ -1679,7 +1686,7 @@ describe('Wave 6 power-ups, 4-bounce unlimited telegraphed laser, and team_clash
     );
   });
 
-  it('triggers EMP pulse to vaporize nearby enemy bullets, refund ammo, jam enemy fireCooldown, and decay empPulses', () => {
+  it('stores EMP as a 10s pocket tactical item (independent of firing), activates via useItem, and auto-expires cleanly if unused', () => {
     const utils = createArenaUtils();
     const sim = createBoutSimulation(
       {
@@ -1704,6 +1711,8 @@ describe('Wave 6 power-ups, 4-bounce unlimited telegraphed laser, and team_clash
 
     let empEvent = null;
     let empTick = -1;
+    let sawHeldBeforeUse = false;
+    let firedWhileHolding = false;
 
     for (let t = 0; t < 400 && !empEvent; t++) {
       const a = sim.getPublicStateForBot('bot-a');
@@ -1733,19 +1742,34 @@ describe('Wave 6 power-ups, 4-bounce unlimited telegraphed laser, and team_clash
         });
       }
 
-      // Have bot-a wait until an enemy bullet exists, then collect EMP crate.
-      let cmdA = { throttle: 0, turn: 0, shoot: false };
-      if (hasEnemyBullet && empCrate) {
+      let cmdA = { throttle: 0, turn: 0, shoot: false, useItem: false };
+      if (a.me.tacticalItem === 'EMP') {
+        sawHeldBeforeUse = true;
+        assert.ok(a.me.tacticalItemTicks > 0 && a.me.tacticalItemTicks <= 600);
+        if (!firedWhileHolding && a.me.fireCooldown === 0) {
+          // Verify firing normal weapon while holding EMP does NOT consume or trigger EMP!
+          cmdA = { throttle: 0, turn: 0, shoot: true, useItem: false };
+        } else if (hasEnemyBullet) {
+          cmdA = { throttle: 0, turn: 0, shoot: false, useItem: true };
+        }
+      } else if (empCrate) {
         cmdA = utils.driveTowardPoint(a.me, empCrate);
       }
 
       const res = sim.step({ 'bot-a': cmdA, 'bot-b': cmdB });
+      if (res.events.some((e) => e.type === 'shoot' && e.botId === 'bot-a')) {
+        firedWhileHolding = true;
+        assert.equal(sim.getPublicStateForBot('bot-a').me.tacticalItem, 'EMP', 'Normal shooting must not consume held EMP');
+      }
       const ev = res.events.find((e) => e.type === 'emp_pulse' && e.botId === 'bot-a');
       if (ev) {
         empEvent = ev;
         empTick = res.tick;
         const snapAfter = sim.getSnapshot();
         const tankB = snapAfter.tanks.find((x) => x.id === 'bot-b');
+        const tankA = snapAfter.tanks.find((x) => x.id === 'bot-a');
+        assert.equal(tankA.tacticalItem, null, 'Using EMP must clear tacticalItem slot');
+        assert.equal(tankA.tacticalItemTicks, 0);
         assert.equal(ev.radius, 165);
         assert.ok(ev.clearedBullets >= 1, 'Expected EMP to vaporize nearby enemy bullet');
         assert.equal('clearedMines' in ev, false, 'EMP event must not include removed clearedMines');
@@ -1759,13 +1783,56 @@ describe('Wave 6 power-ups, 4-bounce unlimited telegraphed laser, and team_clash
       }
     }
 
-    assert.ok(empEvent, 'Expected EMP pulse pickup to trigger');
+    assert.equal(sawHeldBeforeUse, true, 'Expected EMP pickup to store into tacticalItem without immediate detonation');
+    assert.equal(firedWhileHolding, true, 'Expected tank to fire normally while holding EMP');
+    assert.ok(empEvent, 'Expected EMP pulse to trigger on useItem: true');
 
     for (let t = 0; t < 22; t++) {
       sim.step({ 'bot-a': { throttle: 0, turn: 0, shoot: false }, 'bot-b': { throttle: 0, turn: 0, shoot: false } });
     }
     assert.equal(sim.getSnapshot().empPulses.length, 0, 'Expected empPulses to expire after 22 ticks');
     assert.ok(empTick > 0);
+
+    // Part B: Holding EMP for 600 ticks without useItem expires cleanly without detonating.
+    const expSim = createBoutSimulation(
+      {
+        ...DEFAULT_SIM_CONFIG,
+        warmupSeconds: 0,
+        cols: 4,
+        rows: 3,
+        cellSize: 70,
+        braidRatio: 1,
+        roundSeconds: 25,
+        suddenDeathSeconds: 0,
+        powerupIntervalTicks: 4,
+        maxPowerupsOnField: 3,
+        crateWeights: ONLY_CRATE('EMP'),
+      },
+      makeOpenBoxCombatants(),
+      13
+    );
+    let picked = false;
+    for (let t = 0; t < 300 && !picked; t++) {
+      const a = expSim.getPublicStateForBot('bot-a');
+      const crate = utils.nearest(a.me, a.powerups);
+      const res = expSim.step({
+        'bot-a': crate ? utils.driveTowardPoint(a.me, crate) : { throttle: 0, turn: 0, shoot: false },
+        'bot-b': { throttle: 0, turn: 0, shoot: false },
+      });
+      assert.equal(res.events.some((e) => e.type === 'emp_pulse'), false, 'Pickup must not auto-trigger EMP');
+      if (expSim.getPublicStateForBot('bot-a').me.tacticalItem === 'EMP') {
+        picked = true;
+      }
+    }
+    assert.equal(picked, true);
+    assert.equal(expSim.getPublicStateForBot('bot-a').me.tacticalItemTicks, 600);
+    for (let t = 0; t < 600; t++) {
+      const res = expSim.step({ 'bot-a': { throttle: 0, turn: 0, shoot: false }, 'bot-b': { throttle: 0, turn: 0, shoot: false } });
+      assert.equal(res.events.some((e) => e.type === 'emp_pulse'), false, 'Expired EMP must disappear silently without triggering');
+    }
+    const expState = expSim.getPublicStateForBot('bot-a');
+    assert.equal(expState.me.tacticalItem, null);
+    assert.equal(expState.me.tacticalItemTicks, 0);
   });
 
   it('supports teamByBotId ally/enemy filtering, no friendly fire, startWithShield, and team win condition', () => {
@@ -1930,11 +1997,12 @@ describe('10 tactical crates (AMMO_BOX, CLOAK, SHOCKWAVE, BREACHER) and clean 2D
         cellSize: 85,
         braidRatio: 1,
         maxAmmo: 4,
+        maxBounces: 0,
         fireCooldownTicks: 16,
-        roundSeconds: 20,
+        roundSeconds: 30,
         suddenDeathSeconds: 0,
-        powerupIntervalTicks: 5,
-        maxPowerupsOnField: 3,
+        powerupIntervalTicks: 1500,
+        maxPowerupsOnField: 1,
         crateWeights: ONLY_CRATE('AMMO_BOX'),
       },
       makeOpenBoxCombatants(),
@@ -1969,15 +2037,37 @@ describe('10 tactical crates (AMMO_BOX, CLOAK, SHOCKWAVE, BREACHER) and clean 2D
 
     assert.ok(refillEvent, 'Expected ammo_refill event on AMMO_BOX pickup');
     const stAfter = sim.getPublicStateForBot('bot-a');
-    assert.equal(stAfter.me.ammo, 4, 'AMMO_BOX must restore full maxAmmo');
+    assert.equal(stAfter.me.maxAmmo, 6, 'AMMO_BOX must add +2 maxAmmo cap for 10s');
+    assert.equal(stAfter.me.ammo, 6, 'AMMO_BOX must fill ammo to boosted maxAmmo (4 + 2 = 6)');
     assert.equal(stAfter.me.fireCooldown, 0, 'AMMO_BOX must reset fireCooldown to 0');
-    assert.equal(stAfter.me.ammoBoostTicks, 300, 'AMMO_BOX must grant 300 ticks of ammoBoostTicks');
+    assert.equal(stAfter.me.ammoBoostTicks, 300, 'AMMO_BOX must grant 300 ticks of half-cooldown ammoBoostTicks');
+    assert.equal(stAfter.me.ammoCapBoostTicks, 600, 'AMMO_BOX must grant 600 ticks (10s) of +2 maxAmmo cap');
 
-    // Firing while ammoBoostTicks > 0 must halve fireCooldown (16 -> 8).
+    // Firing while ammoBoostTicks > 0 must halve fireCooldown (16 -> 8) and decrement from boosted 6 -> 5.
     sim.step({ 'bot-a': { throttle: 0, turn: 0, shoot: true }, 'bot-b': { throttle: 0, turn: 0, shoot: false } });
     const stFired = sim.getPublicStateForBot('bot-a');
     assert.equal(stFired.me.fireCooldown, 8);
+    assert.equal(stFired.me.ammo, 5);
     assert.equal(stFired.me.ammoBoostTicks, 299);
+    assert.equal(stFired.me.ammoCapBoostTicks, 599);
+
+    // Advance 120 ticks so the fired bullet despawns on wall -> verify refundBulletAmmo caps at boosted maxAmmo (6)!
+    for (let t = 0; t < 120; t++) {
+      sim.step({ 'bot-a': { throttle: 0, turn: 0, shoot: false }, 'bot-b': { throttle: 0, turn: 0, shoot: false } });
+    }
+    const stMid = sim.getPublicStateForBot('bot-a');
+    assert.equal(stMid.me.maxAmmo, 6);
+    assert.equal(stMid.me.ammo, 6, 'refundBulletAmmo must refund up to boosted maxAmmo (6) during 10s window');
+    assert.equal(stMid.me.ammoCapBoostTicks, 479);
+
+    // Advance remaining 479 ticks to verify maxAmmo cleanly reverts to base 4 and clamps ammo from 6 -> 4.
+    for (let t = 0; t < 479; t++) {
+      sim.step({ 'bot-a': { throttle: 0, turn: 0, shoot: false }, 'bot-b': { throttle: 0, turn: 0, shoot: false } });
+    }
+    const stExpired = sim.getPublicStateForBot('bot-a');
+    assert.equal(stExpired.me.ammoCapBoostTicks, 0);
+    assert.equal(stExpired.me.maxAmmo, 4, 'maxAmmo must revert to base cfg.maxAmmo after 600 ticks');
+    assert.equal(stExpired.me.ammo, 4, 'Remaining reserve ammo must clamp to base maxAmmo (4) on expiry');
   });
 
   it('CLOAK grants 270 ticks stealth, hides tank beyond 115px from enemy state.enemies, reveals within 115px, and breaks on fire', () => {
@@ -2109,8 +2199,14 @@ describe('10 tactical crates (AMMO_BOX, CLOAK, SHOCKWAVE, BREACHER) and clean 2D
         });
       }
 
-      let cmdA = { throttle: 0, turn: 0, shoot: false };
-      if (hasEnemyBullet && crate) {
+      let cmdA = { throttle: 0, turn: 0, shoot: false, useItem: false };
+      if (a.me.tacticalItem === 'SHOCKWAVE') {
+        assert.ok(a.me.tacticalItemTicks > 0 && a.me.tacticalItemTicks <= 600);
+        if (hasEnemyBullet) {
+          // Verify useItem + shoot can be triggered on the exact same tick without interfering!
+          cmdA = { throttle: 0, turn: 0, shoot: true, useItem: true };
+        }
+      } else if (crate) {
         cmdA = utils.driveTowardPoint(a.me, crate);
       }
 
@@ -2123,6 +2219,9 @@ describe('10 tactical crates (AMMO_BOX, CLOAK, SHOCKWAVE, BREACHER) and clean 2D
         const tA = snapAfter.tanks.find((x) => x.id === 'bot-a');
         const tB = snapAfter.tanks.find((x) => x.id === 'bot-b');
         distAfterPush = Math.hypot(tA.x - tB.x, tA.y - tB.y);
+        assert.equal(tA.tacticalItem, null, 'Using SHOCKWAVE must clear tacticalItem slot');
+        assert.equal(tA.tacticalItemTicks, 0);
+        assert.ok(res.events.some((e) => e.type === 'shoot' && e.botId === 'bot-a'), 'Using SHOCKWAVE must not block simultaneous weapon fire');
         assert.equal(ev.radius, 155);
         assert.ok(ev.reflectedCount >= 1, 'Expected SHOCKWAVE to reflect at least 1 enemy bullet');
         assert.ok(
@@ -2137,7 +2236,7 @@ describe('10 tactical crates (AMMO_BOX, CLOAK, SHOCKWAVE, BREACHER) and clean 2D
     assert.ok(distAfterPush >= distBeforePush - 1e-3, 'SHOCKWAVE must push nearby enemy away or keep clamped to walls');
   });
 
-  it('BREACHER fires at 0 regular ammo with speed 440, maxBounces 1, and triggers lethal 46px AoE splash (shield absorbs, no wall breaking)', () => {
+  it('BREACHER fires at 0 regular ammo with speed 440, maxBounces 2, and triggers lethal 46px AoE splash (shield absorbs, no wall breaking)', () => {
     const utils = createArenaUtils();
 
     // Part A: Direct / AoE elimination against unshielded enemy without breaking walls.
@@ -2190,7 +2289,7 @@ describe('10 tactical crates (AMMO_BOX, CLOAK, SHOCKWAVE, BREACHER) and clean 2D
           const snap = sim.getSnapshot();
           const shell = snap.bullets.find((x) => x.kind === 'BREACHER');
           if (shell) {
-            assert.equal(shell.maxBounces, 1);
+            assert.equal(shell.maxBounces, 2);
             assert.equal(shell.radius, 5.5);
             assert.ok(Math.abs(Math.hypot(shell.vx, shell.vy) - 440) < 1e-6);
           }
@@ -2251,5 +2350,73 @@ describe('10 tactical crates (AMMO_BOX, CLOAK, SHOCKWAVE, BREACHER) and clean 2D
       }
     }
     assert.equal(sawShieldAbsorb, true, 'Expected SHIELD to absorb BREACHER blast');
+  });
+
+  it('two-stage sudden death anchors on a connected cell, compacts to ~1.2-cell duel box at 75%, and collapses to zero by round end', () => {
+    const cfg = {
+      ...DEFAULT_SIM_CONFIG,
+      warmupSeconds: 0,
+      roundSeconds: 20,
+      suddenDeathSeconds: 8,
+      mazeScale: 'standard',
+      powerupIntervalTicks: 99999,
+      aftermathTicks: 0,
+    };
+    const sim = createBoutSimulation(cfg, makeOpenBoxCombatants(), 202605);
+    const rules = sim.getPublicStateForBot('bot-a').rules;
+    const map = sim.getPublicStateForBot('bot-a', { includeMap: true }).map;
+    const sdStart = rules.suddenDeathStartTick;
+    const sdDur = rules.totalTicks - sdStart;
+    const phase1Tick = sdStart + Math.round(sdDur * 0.75);
+
+    // Use a solo sim so the bout runs undisturbed through 75% and 100% progress.
+    const soloSim = createBoutSimulation(
+      { ...cfg, startWithShield: true },
+      [{ id: 'solo', name: 'Solo' }],
+      202605
+    );
+    let duelSnap = null;
+    let soloFinalRect = null;
+    while (!soloSim.isFinished()) {
+      soloSim.step({ solo: { throttle: 0, turn: 0, shoot: false } });
+      const snap = soloSim.getSnapshot();
+      if (snap.tick === phase1Tick) duelSnap = snap.suddenDeathRect;
+      soloFinalRect = snap.suddenDeathRect;
+    }
+
+    assert.ok(duelSnap && duelSnap.active, 'Expected sudden death active at 75% progress');
+    assert.ok(
+      duelSnap.width <= map.cellSize * 1.5 && duelSnap.height <= map.cellSize * 1.5,
+      `Expected compact duel box (~1.2 cells) at 75% progress, got ${duelSnap.width.toFixed(1)}x${duelSnap.height.toFixed(1)} (cell=${map.cellSize})`
+    );
+    const anchorCol = Math.floor((duelSnap.x + duelSnap.width * 0.5) / map.cellSize);
+    const anchorRow = Math.floor((duelSnap.y + duelSnap.height * 0.5) / map.cellSize);
+    const anchorDeg = map.openNeighbors[anchorRow]?.[anchorCol]?.length ?? 0;
+    assert.ok(anchorDeg >= 2, `Expected duel box centered on connected cell (deg>=2), got deg=${anchorDeg} at (${anchorCol},${anchorRow})`);
+
+    assert.equal(soloFinalRect.active, true);
+    assert.equal(soloFinalRect.width, 0, 'Expected final suddenDeathRect width to collapse to 0');
+    assert.equal(soloFinalRect.height, 0, 'Expected final suddenDeathRect height to collapse to 0');
+
+    // Also verify 2 idle tanks get eliminated by the collapsing zone instead of surviving in a huge safe box.
+    const simZone = createBoutSimulation(
+      cfg,
+      [
+        { id: 'z1', name: 'Z1', team: 'red' },
+        { id: 'z2', name: 'Z2', team: 'blue' },
+      ],
+      202605
+    );
+    let sawSuddenDeathKill = false;
+    while (!simZone.isFinished()) {
+      const stepRes = simZone.step({
+        z1: { throttle: 0, turn: 0, shoot: false },
+        z2: { throttle: 0, turn: 0, shoot: false },
+      });
+      if (stepRes.events.some((e) => e.type === 'sudden_death_zap')) sawSuddenDeathKill = true;
+    }
+    assert.equal(sawSuddenDeathKill, true, 'Expected two-stage sudden death collapse to eliminate idle tanks');
+    assert.equal(DEFAULT_SIM_CONFIG.suddenDeathSeconds, 24);
+    assert.ok(sim);
   });
 });

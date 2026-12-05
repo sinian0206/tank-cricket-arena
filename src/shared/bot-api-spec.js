@@ -63,7 +63,7 @@ export const RULES_DOC = Object.freeze({
   }),
   maxBounces: Object.freeze({
     unit: 'count',
-    desc: '普通与散弹子弹在销毁前的最大墙壁反弹次数（HOMING 追踪弹上限为 min(3, maxBounces)，蓄力 LASER 激光束固定为 laserBounces = 4 跳且无限射程）。',
+    desc: '普通与散弹子弹在销毁前的最大墙壁反弹次数（HOMING 追踪弹上限为 min(3, maxBounces)，BREACHER 破甲弹为 breacherBounces = 2 跳，蓄力 LASER 激光束固定为 laserBounces = 3 跳且无限射程）。',
   }),
   bulletLifetimeTicks: Object.freeze({
     unit: 'tick',
@@ -75,15 +75,15 @@ export const RULES_DOC = Object.freeze({
   }),
   laserSpeedMultiplier: Object.freeze({
     unit: '×',
-    desc: '历史兼容激光弹速倍率常量（2.1 倍）；当前 LASER 为 4 跳无限射程蓄力锁定穿透折射激光束（见 laserBounces / laserChargeTicks / laserMaxRange）。',
+    desc: '历史兼容激光弹速倍率常量（2.1 倍）；当前 LASER 为 3 跳无限射程蓄力锁定穿透折射激光束（见 laserBounces / laserChargeTicks / laserMaxRange）。',
   }),
   laserBounces: Object.freeze({
     unit: 'count',
-    desc: 'LASER 折射激光束的最大墙壁反射次数（固定 4 次，最多 5 段折线 / 6 个顶点，无限射程，蓄力结束后瞬时穿透路径上的敌方坦克）。',
+    desc: 'LASER 折射激光束的最大墙壁反射次数（固定 3 次，最多 4 段折线 / 5 个顶点，无限射程，蓄力结束后瞬时穿透路径上的敌方坦克）。',
   }),
   laserChargeTicks: Object.freeze({
     unit: 'tick',
-    desc: 'LASER 按下开火后的红外预警蓄力帧数（默认 15 tick = 0.25s）；蓄力期间光路锁定、发射者定身硬直，预警线实时公布在 state.laserWarnings，若蓄力者被击杀或中 EMP 则激光直接打断取消。',
+    desc: 'LASER 按下开火后的红外预警蓄力帧数（默认 10 tick ≈ 0.17s）；蓄力期间光路锁定、发射者定身硬直，预警线实时公布在 state.laserWarnings，若蓄力者被击杀或中 EMP/SHOCKWAVE 则激光直接打断取消。',
   }),
   laserCooldownTicks: Object.freeze({
     unit: 'tick',
@@ -91,7 +91,7 @@ export const RULES_DOC = Object.freeze({
   }),
   laserMaxRange: Object.freeze({
     unit: 'px',
-    desc: 'LASER 光程上限；当前固定为 null（无距离限制，始终完整走完 4 次墙壁折射 / 5 段折线）。',
+    desc: 'LASER 光程上限；当前固定为 null（无距离限制，始终完整走完 3 次墙壁折射 / 4 段折线）。',
   }),
   laserHitRadius: Object.freeze({
     unit: 'px',
@@ -111,7 +111,7 @@ export const RULES_DOC = Object.freeze({
   }),
   empRadius: Object.freeze({
     unit: 'px',
-    desc: '拾取 EMP 脉冲能量箱时立即触发的电磁冲击波半径（165px），清除范围内敌弹、打断敌方激光蓄力并对敌方施加 45 tick 武器干扰冷却。',
+    desc: '持有 EMP 战术道具并触发 useItem: true 时释放的电磁冲击波半径（165px），清除范围内敌弹、打断敌方激光蓄力并对敌方施加 45 tick 武器干扰冷却；拾取后存入战术道具槽，10s（tacticalItemTicks）内可随时使用且不影响开火，超时自动失效。',
   }),
   homingTurnRate: Object.freeze({
     unit: 'rad/s',
@@ -119,7 +119,19 @@ export const RULES_DOC = Object.freeze({
   }),
   ammoBoostTicks: Object.freeze({
     unit: 'tick',
-    desc: '拾取 AMMO_BOX 弹药箱后获得的急速装填强化持续帧数（300 tick = 5s，同时瞬时回满弹药并清零开火冷却，持续期间开火/激光冷却减半）。',
+    desc: '拾取 AMMO_BOX 弹药箱后获得的急速装填强化持续帧数（300 tick = 5s，期间开火/激光冷却减半；同时瞬时填满全部弹药、清零冷却并在 600 tick / 10s 内使弹药上限 +2）。',
+  }),
+  ammoCapBoostTicks: Object.freeze({
+    unit: 'tick',
+    desc: '拾取 AMMO_BOX 弹药箱后获得的最大弹药扩容持续帧数（600 tick = 10s，期间最大弹药上限增加 ammoCapBonus 发，到期后恢复房间基础 maxAmmo）。',
+  }),
+  ammoCapBonus: Object.freeze({
+    unit: 'rounds',
+    desc: 'AMMO_BOX 弹药箱 10s 扩容期间额外增加的最大弹药上限数量（+2 发，拾取瞬间即按扩容后上限填满弹药）。',
+  }),
+  tacticalItemTicks: Object.freeze({
+    unit: 'tick',
+    desc: '拾取 EMP 或 SHOCKWAVE 存入独立战术道具槽后的有效持有帧数（600 tick = 10s）；期间返回 useItem: true 可随时释放且不影响正常开火，超时未使用则自动失效清空。',
   }),
   cloakTicks: Object.freeze({
     unit: 'tick',
@@ -131,11 +143,15 @@ export const RULES_DOC = Object.freeze({
   }),
   shockwaveRadius: Object.freeze({
     unit: 'px',
-    desc: '拾取 SHOCKWAVE 斥力脉冲箱时瞬间释放的动能冲击半径（155px），弹反范围内敌方子弹（转为己方所有）并震退附近敌方坦克。',
+    desc: '持有 SHOCKWAVE 战术道具并触发 useItem: true 时释放的动能冲击半径（155px），弹反范围内敌方子弹（转为己方所有）、打断敌方激光蓄力并震退附近敌方坦克；拾取后存入战术道具槽，10s（tacticalItemTicks）内可随时使用且不影响开火，超时自动失效。',
   }),
   breacherSpeed: Object.freeze({
     unit: 'px/s',
-    desc: 'BREACHER 破甲高爆弹的重型弹丸飞行速率（440 px/s，最多 1 跳，开火不消耗常规弹药）。',
+    desc: 'BREACHER 破甲高爆弹的重型弹丸飞行速率（440 px/s，最多 2 跳，开火不消耗常规弹药）。',
+  }),
+  breacherBounces: Object.freeze({
+    unit: 'count',
+    desc: 'BREACHER 破甲高爆弹的最大墙壁反弹次数（固定 2 次，命中坦克或第 3 次撞墙时触发 46px 范围致命爆破）。',
   }),
   breacherBlastRadius: Object.freeze({
     unit: 'px',
@@ -184,13 +200,13 @@ export const STATE_SCHEMA = Object.freeze([
   {
     path: 'state.rules',
     type: 'Readonly<Record<string, number | string | null>>',
-    desc: '本局冻结的公开物理与赛制规则常量对象（对应 RULES_DOC 中的全部 36 个键，含独立炮塔转速 turretTurnSpeed）。',
+    desc: '本局冻结的公开物理与赛制规则常量对象（对应 RULES_DOC 中的全部 40 个键，含独立炮塔转速 turretTurnSpeed、破甲弹跳数 breacherBounces、战术道具时长 tacticalItemTicks 与弹药扩容常量）。',
     since: 2,
   },
   {
     path: 'state.suddenDeathRect',
     type: '{ active: boolean, x: number, y: number, width: number, height: number }',
-    desc: '缩圈电网安全区矩形（每局最终安全区位置与尺寸均为随机偏移、四边非对称收缩，不会固定缩向地图正中）。当 active === true 且坦克中心超出 [x, x + width] × [y, y + height] 时触发 sudden_death 电击危害：若持有 shield 则消耗护盾并获得 30 tick 电击豁免缓冲，否则直接淘汰。',
+    desc: '两阶段绝杀缩圈电网安全区矩形（默认最后 24s 启动，锚定随机高连通迷宫格中心：前 75% 非对称线性收紧至约 1.05~1.35 格决斗区强制近战，最后 25% 线性闭合归零）。当 active === true 且坦克中心超出 [x, x + width] × [y, y + height] 时触发 sudden_death 电击危害：若持有 shield 则消耗护盾并获得 30 tick 电击豁免缓冲，否则直接淘汰。',
     since: 1,
   },
   {
@@ -250,7 +266,7 @@ export const STATE_SCHEMA = Object.freeze([
   {
     path: 'state.me.turretAngle',
     type: 'number',
-    desc: '己方独立炮塔当前世界绝对朝向弧度 (-PI, PI]（所有实弹、散弹、破甲弹、追踪弹与 4 跳蓄力激光均沿此方向发射）。',
+    desc: '己方独立炮塔当前世界绝对朝向弧度 (-PI, PI]（所有实弹、散弹、破甲弹、追踪弹与 3 跳蓄力激光均沿此方向发射）。',
     since: 2,
   },
   {
@@ -280,7 +296,7 @@ export const STATE_SCHEMA = Object.freeze([
   {
     path: 'state.me.maxAmmo',
     type: 'number',
-    desc: '场上允许同时存在的己方最大子弹数。',
+    desc: '当前有效最大弹药上限（默认等于 rules.maxAmmo；拾取 AMMO_BOX 后的 10s 扩容期内为 rules.maxAmmo + 2）。',
     since: 1,
   },
   {
@@ -298,7 +314,7 @@ export const STATE_SCHEMA = Object.freeze([
   {
     path: 'state.me.specialWeapon',
     type: "'SCATTER' | 'LASER' | 'HOMING' | 'BREACHER' | null",
-    desc: "当前待发单次特殊武器：'SCATTER'（±0.18 rad 三连散弹）、'LASER'（4 跳无限射程蓄力预警穿透折射激光束，15 tick 蓄力定身，不耗常规弹药）、'HOMING'（2.35 rad/s 自动追踪导弹，最多 3 跳）或 'BREACHER'（440 px/s 重型破甲高爆弹，1 跳，不耗常规弹药，命中目标或第二次撞墙触发 46px 范围致命爆破，护盾可挡）；注：'SHIELD'/'OVERDRIVE'/'EMP'/'AMMO_BOX'/'CLOAK'/'SHOCKWAVE' 拾取后立即生效而非写入该字段。",
+    desc: "当前待发单次特殊武器：'SCATTER'（±0.18 rad 三连散弹）、'LASER'（3 跳无限射程蓄力预警穿透折射激光束，10 tick 蓄力定身，不耗常规弹药）、'HOMING'（2.35 rad/s 自动追踪导弹，最多 3 跳）或 'BREACHER'（440 px/s 重型破甲高爆弹，最多 2 跳，不耗常规弹药，命中目标或第 3 次撞墙触发 46px 范围致命爆破，护盾可挡）；注：'EMP'/'SHOCKWAVE' 存入独立的 tacticalItem 槽位而不影响开火，'SHIELD'/'OVERDRIVE'/'AMMO_BOX'/'CLOAK' 拾取后立即生效。",
     since: 1,
   },
   {
@@ -323,6 +339,24 @@ export const STATE_SCHEMA = Object.freeze([
     path: 'state.me.ammoBoostTicks',
     type: 'number',
     desc: '己方当前 AMMO_BOX 急速装填强化剩余帧数（> 0 时开火与激光冷却减半，最低 4 tick）。',
+    since: 2,
+  },
+  {
+    path: 'state.me.ammoCapBoostTicks',
+    type: 'number',
+    desc: '己方当前 AMMO_BOX 弹药上限 +2 扩容剩余帧数（最长 600 tick = 10s；到期后 me.maxAmmo 恢复基础上限并钳位备弹）。',
+    since: 2,
+  },
+  {
+    path: 'state.me.tacticalItem',
+    type: "'EMP' | 'SHOCKWAVE' | null",
+    desc: "己方当前持有的独立主动战术道具（'EMP' 或 'SHOCKWAVE'）；不占用 specialWeapon 槽位，返回 useItem: true 即可在当帧触发，完全不影响平时开火。",
+    since: 2,
+  },
+  {
+    path: 'state.me.tacticalItemTicks',
+    type: 'number',
+    desc: '己方当前持有战术道具的剩余有效帧数（最长 600 tick = 10s；超时未使用则自动失效清空）。',
     since: 2,
   },
   {
@@ -464,6 +498,24 @@ export const STATE_SCHEMA = Object.freeze([
     since: 2,
   },
   {
+    path: 'state.enemies[].ammoCapBoostTicks',
+    type: 'number',
+    desc: '该敌方当前 AMMO_BOX 弹药上限 +2 扩容剩余帧数。',
+    since: 2,
+  },
+  {
+    path: 'state.enemies[].tacticalItem',
+    type: "'EMP' | 'SHOCKWAVE' | null",
+    desc: "该敌方当前持有的待发战术道具（'EMP' 或 'SHOCKWAVE'）；贴近 165px/155px 内需警惕其随时弹反或电磁干扰。",
+    since: 2,
+  },
+  {
+    path: 'state.enemies[].tacticalItemTicks',
+    type: 'number',
+    desc: '该敌方当前持有战术道具的剩余有效帧数（0 表示未持有）。',
+    since: 2,
+  },
+  {
     path: 'state.enemies[].team',
     type: "'red' | 'blue' | 'gold' | 'green' | 'purple' | 'orange' | null",
     desc: '敌方坦克在多阵营团战中的阵营标识（最多 6 阵营，严禁硬编码只判断 red/blue）；非团队赛恒为 null。',
@@ -580,7 +632,7 @@ export const STATE_SCHEMA = Object.freeze([
   {
     path: 'state.bullets[].kind',
     type: "'NORMAL' | 'SCATTER' | 'HOMING' | 'BREACHER'",
-    desc: "飞行弹丸弹种类型（注：LASER 蓄力预警在 state.laserWarnings；HOMING 自动追踪非隐身敌方；BREACHER 为 440px/s 重型破甲高爆弹，最多 1 跳，命中或二次撞墙触发 46px 范围爆破伤害）。",
+    desc: "飞行弹丸弹种类型（注：LASER 蓄力预警在 state.laserWarnings；HOMING 自动追踪非隐身敌方；BREACHER 为 440px/s 重型破甲高爆弹，最多 2 跳，命中或第 3 次撞墙触发 46px 范围爆破伤害）。",
     since: 1,
   },
   {
@@ -604,7 +656,7 @@ export const STATE_SCHEMA = Object.freeze([
   {
     path: 'state.laserWarnings',
     type: 'Array<{ id: string, ownerId: string, isMine: boolean, points: Array<{ x: number, y: number }>, bounces: number, ticksRemaining: number, totalChargeTicks: number }>',
-    desc: '场上正在蓄力锁定的 4 跳无限射程激光红外预警列表。当 ticksRemaining 归零时主光束沿 points 折线瞬时击杀路径上目标（宽度 = 目标半径 + laserHitRadius）；请第一时间沿垂直于预警线段的方向横移或倒车脱离！',
+    desc: '场上正在蓄力锁定的 3 跳无限射程激光红外预警列表。当 ticksRemaining 归零时主光束沿 points 折线瞬时击杀路径上目标（宽度 = 目标半径 + laserHitRadius）；请第一时间沿垂直于预警线段的方向横移或倒车脱离！',
     since: 2,
   },
   {
@@ -628,13 +680,13 @@ export const STATE_SCHEMA = Object.freeze([
   {
     path: 'state.laserWarnings[].points',
     type: 'Array<{ x: number, y: number }>',
-    desc: '已锁定的激光折线顶点序列（固定 4 次反射 / 5 段折线 / 6 个顶点，无限射程贯穿全场）。',
+    desc: '已锁定的激光折线顶点序列（固定 3 次反射 / 4 段折线 / 5 个顶点，无限射程贯穿全场）。',
     since: 2,
   },
   {
     path: 'state.laserWarnings[].bounces',
     type: 'number',
-    desc: '该条锁定激光光路的实际墙壁折射次数（0..4）。',
+    desc: '该条锁定激光光路的实际墙壁折射次数（0..3）。',
     since: 2,
   },
   {
@@ -646,7 +698,7 @@ export const STATE_SCHEMA = Object.freeze([
   {
     path: 'state.laserWarnings[].totalChargeTicks',
     type: 'number',
-    desc: '本次激光蓄力的总预警帧数（默认 15 tick = 0.25s）。',
+    desc: '本次激光蓄力的总预警帧数（默认 10 tick ≈ 0.17s）。',
     since: 2,
   },
   {
@@ -941,6 +993,13 @@ export const ACTION_SCHEMA = Object.freeze([
     desc: "是否尝试发射（常规弹/SCATTER/HOMING 需满足 me.ammo > 0 且 me.fireCooldown === 0；持有 LASER 或 BREACHER 时只需 me.fireCooldown === 0 且不消耗 ammo；处于激光蓄力期间不可开火；开火会立即解除 CLOAK 隐身）。",
   },
   {
+    field: 'useItem',
+    type: 'boolean',
+    range: '可选，true | false',
+    defaultVal: false,
+    desc: "是否主动触发当前持有的战术道具（me.tacticalItem 为 'EMP' 或 'SHOCKWAVE' 时立即释放脉冲并清空槽位）；完全独立于 shoot 与 fireCooldown，不影响平时开火、特殊武器或激光蓄力。",
+  },
+  {
     field: 'taunt',
     type: 'string',
     range: '可选，0..14 字符',
@@ -982,13 +1041,13 @@ export const PITFALLS = Object.freeze([
   },
   {
     id: 'special_weapon_ballistics',
-    title: '10 类战术道具与 4 跳无限射程蓄力激光/破甲高爆弹/隐身/斥力脉冲陷阱',
-    desc: 'LASER 为 4 跳无限射程蓄力穿透激光（5 段折线 / 6 个顶点），15 tick 预警期间定身并公布于 state.laserWarnings，第 1~4 段折返自身会自杀；BREACHER 为 440px/s 破甲高爆弹（1 跳，0 弹药消耗），命中坦克或二次撞墙触发 46px 范围致命爆破（护盾可抵挡，近距离引爆慎防自伤）；SCATTER 为 ±0.18 rad 三连散弹；HOMING 以 0.88× 弹速追踪非隐身敌方；AMMO_BOX 瞬回满弹、清零冷却并赐予 5s 冷却减半；CLOAK 隐身 4.5s（115px 外敌方不可见，开火即破隐）；SHOCKWAVE 瞬间弹反 155px 内敌弹并震退敌方；OVERDRIVE 过载 5s；EMP 清除 165px 内敌弹、打断激光蓄力并干扰敌方 45 tick。',
+    title: '10 类战术道具与 3 跳高速蓄力激光/2 跳破甲高爆弹/可持有主动脉冲陷阱',
+    desc: 'LASER 为 3 跳无限射程蓄力穿透激光（4 段折线 / 5 个顶点），10 tick 极速预警期间定身并公布于 state.laserWarnings，第 1~3 段折返自身会自杀；BREACHER 为 440px/s 破甲高爆弹（最多 2 跳，0 弹药消耗），命中坦克或第 3 次撞墙触发 46px 范围致命爆破（护盾可抵挡，近距离引爆慎防自伤）；SCATTER 为 ±0.18 rad 三连散弹；HOMING 以 0.88× 弹速追踪非隐身敌方；AMMO_BOX 立刻填满全部弹药、清零冷却、5s 内冷却减半且 10s 内最大弹药上限 +2；CLOAK 隐身 4.5s（115px 外敌方不可见，开火即破隐）；EMP 与 SHOCKWAVE 拾取后存入独立战术道具槽（me.tacticalItem，10s 有效期，到期自动失效），返回 useItem: true 可随时释放且不影响开火；OVERDRIVE 过载 5s。',
   },
   {
     id: 'sudden_death_zone',
     title: '硬编码跑向地图中心导致被随机偏心毒圈电击淘汰',
-    desc: 'suddenDeathRect.active 开启后，安全区会向本局随机生成的偏心范围非对称收缩（可能在四角或侧翼，并非固定在地图正中）！严禁写死跑向 (map.width / 2, map.height / 2)，务必动态计算安全区实时中心 (suddenDeathRect.x + suddenDeathRect.width * 0.5, suddenDeathRect.y + suddenDeathRect.height * 0.5) 并提前沿 findPath 进圈；越界无盾立即淘汰，有盾消耗护盾获 30 tick 豁免。',
+    desc: 'suddenDeathRect.active 开启后（默认最后 24s），安全区会锚定本局随机高连通迷宫格中心分两阶段收缩：前 75% 非对称收紧至约 1.2 格决斗区，最后 25% 继续闭合至 0×0！严禁写死跑向 (map.width / 2, map.height / 2)，务必动态计算安全区实时中心并提前沿时间安全路径进圈；越界无盾立即淘汰，有盾消耗护盾获 30 tick 豁免。',
   },
 ].map((entry) => Object.freeze(entry)));
 
@@ -998,8 +1057,8 @@ export const PITFALLS = Object.freeze([
 export const STRATEGY_TIPS = Object.freeze([
   {
     id: 'threat_eval_and_safe_evade',
-    title: '基于 threatAt 与 laserWarnings 的精确闪避与反打',
-    desc: '先用 utils.threatAt(me, bullets, map, { horizonTicks: 38, radius: me.radius + 4, selfId: me.id, tps: rules.tps }) 检测即刻子弹威胁，同时遍历 state.laserWarnings 检查己方是否落在敌方锁定红线（或己方第 1~4 折射段）的 (me.radius + laserHitRadius + 6) 危险带内，垂直于预警线段瞬时横移/倒车撤离；当发现 enemy.laserChargeTicks > 0 时，对方正处于定身硬直，可先脱离红线再直接反手狙杀或冲刺 EMP 打断。',
+    title: '基于 threatAt、laserWarnings 与口袋脉冲的精确闪避与反打',
+    desc: '先用 utils.threatAt(me, bullets, map, { horizonTicks: 38, radius: me.radius + 4, selfId: me.id, tps: rules.tps }) 检测即刻子弹威胁，同时遍历 state.laserWarnings 检查己方是否落在敌方锁定红线（或己方第 1~3 折射段）的 (me.radius + laserHitRadius + 6) 危险带内，垂直于预警线段瞬时横移/倒车撤离；当持有 me.tacticalItem（EMP / SHOCKWAVE）时，可在敌弹贴脸或敌方激光蓄力硬直时返回 useItem: true 瞬时弹反/清弹/打断，同时照常开火反杀。',
   },
   {
     id: 'independent_turret_kiting',
@@ -1014,17 +1073,17 @@ export const STRATEGY_TIPS = Object.freeze([
   {
     id: 'distance_field_control',
     title: 'mazeDistanceField 全图估值与 10 类战术能量箱抢夺',
-    desc: '每帧只需一次 utils.mazeDistanceField(me, map) 即可 O(1) 读取到每个敌人的真实迷宫步数、缩圈安全格中心以及 SHIELD / LASER / BREACHER / OVERDRIVE / SHOCKWAVE / AMMO_BOX / CLOAK / HOMING / EMP / SCATTER 10 类能量箱距离。被弹幕围攻时抢夺 SHOCKWAVE 可瞬间弹反敌弹反杀，缺弹或连战时抢 AMMO_BOX 可 5 秒火力全开，抢到 BREACHER 可凭借 46px 范围高爆弹强杀拐角与残敌！',
+    desc: '每帧只需一次 utils.mazeDistanceField(me, map) 即可 O(1) 读取到每个敌人的真实迷宫步数、缩圈安全格中心以及 SHIELD / LASER / BREACHER / OVERDRIVE / SHOCKWAVE / AMMO_BOX / CLOAK / HOMING / EMP / SCATTER 10 类能量箱距离。拾取 SHOCKWAVE / EMP 后可在 10s 内随时通过 useItem: true 主动弹反敌弹或干扰敌人且不影响开火；抢 AMMO_BOX 可立刻满弹、5s 冷却减半并 10s 扩容 +2 弹药上限；抢到 BREACHER 可凭借 2 跳 + 46px 范围高爆弹强杀拐角与残敌！',
   },
   {
     id: 'team_clash_coordination',
     title: '多阵营团战（team_clash，2~6 阵营）协同与混战决策',
-    desc: '在 team_clash 中，state.me.team 可能为 red/blue/gold/green/purple/orange 之一，严禁硬编码只认红蓝；state.enemies 已自动排除同阵营友军，state.allies 提供存活友军坐标与姿态。己方子弹、4 跳蓄力激光与 EMP 均不会误伤友军；在 3~6 阵营大混战中，可结合 enemies[i].team 识别第三方互殴态势，优先集火孤立或正在蓄力硬直的敌人。',
+    desc: '在 team_clash 中，state.me.team 可能为 red/blue/gold/green/purple/orange 之一，严禁硬编码只认红蓝；state.enemies 已自动排除同阵营友军，state.allies 提供存活友军坐标与姿态。己方子弹、3 跳蓄力激光、BREACHER 与 EMP/SHOCKWAVE 均不会误伤友军；在 3~6 阵营大混战中，可结合 enemies[i].team 识别第三方互殴态势，优先集火孤立或正在蓄力硬直的敌人。',
   },
   {
     id: 'diverse_map_adaptation',
     title: '6 大经典 2D 战术迷宫自适应（经典 / 十字 / 堡垒 / 柱阵 / 长廊 / 乱斗）',
-    desc: '战场包含 6 种 100% 全连通 2D 地形：经典迷宫（classic）、十字竞技场（crossfire）、对称堡垒（fortress）、矩阵柱阵（pillars）、折光长廊（corridors）与开阔乱斗（open_brawl）。切勿假设永远隔墙贴脸：在十字竞技场与开阔乱斗优先使用 leadShot 提前量并保持横向机动；在经典迷宫、矩阵柱阵与折光长廊充分利用墙体角度触发 findBounceShot 与 4 跳无限射程蓄力 LASER 盲狙封锁！',
+    desc: '战场包含 6 种 100% 全连通 2D 地形：经典迷宫（classic）、十字竞技场（crossfire）、对称堡垒（fortress）、矩阵柱阵（pillars）、折光长廊（corridors）与开阔乱斗（open_brawl）。切勿假设永远隔墙贴脸：在十字竞技场与开阔乱斗优先使用 leadShot 提前量并保持横向机动；在经典迷宫、矩阵柱阵与折光长廊充分利用墙体角度触发 findBounceShot、2 跳 BREACHER 与 3 跳无限射程蓄力 LASER 盲狙封锁！',
   },
   {
     id: 'ammo_and_budget_discipline',

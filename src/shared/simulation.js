@@ -37,7 +37,7 @@ export const DEFAULT_SIM_CONFIG = {
   selfHitGraceTicks: 8,
   powerupIntervalTicks: 270,
   maxPowerupsOnField: 3,
-  suddenDeathSeconds: 18,
+  suddenDeathSeconds: 24,
   mazeScale: 'standard',
 };
 
@@ -54,8 +54,8 @@ export const CRATE_KINDS = Object.freeze([
   'BREACHER',
 ]);
 const LASER_SPEED_MULTIPLIER = 2.1;
-const LASER_BOUNCES = 4;
-const LASER_CHARGE_TICKS = 15;
+const LASER_BOUNCES = 3;
+const LASER_CHARGE_TICKS = 10;
 const LASER_COOLDOWN_TICKS = 30;
 const LASER_MAX_RANGE = null;
 const LASER_CAST_MAX_DIST = 1e7;
@@ -74,13 +74,16 @@ const EMP_RADIUS = 165;
 const EMP_JAM_TICKS = 45;
 const EMP_PULSE_TTL_TICKS = 22;
 const AMMO_BOOST_TICKS = 300;
+const AMMO_CAP_BOOST_TICKS = 600;
+const AMMO_CAP_BONUS = 2;
+const TACTICAL_ITEM_TICKS = 600;
 const CLOAK_TICKS = 270;
 const CLOAK_REVEAL_RADIUS = 115;
 const SHOCKWAVE_RADIUS = 155;
 const SHOCKWAVE_PUSH_SPEED = 42;
 const BREACHER_SPEED = 440;
 const BREACHER_RADIUS = 5.5;
-const BREACHER_MAX_BOUNCES = 1;
+const BREACHER_MAX_BOUNCES = 2;
 const BREACHER_BLAST_RADIUS = 46;
 
 function clamp(v, min, max) {
@@ -205,6 +208,7 @@ export function sanitizeTankAction(raw) {
       turretTurn: null,
       aimAngle: null,
       shoot: false,
+      useItem: false,
       taunt: '',
       debugDraw: [],
     };
@@ -222,6 +226,7 @@ export function sanitizeTankAction(raw) {
       ? ARENA_UTILS.normalizeAngle(Number(rawAim))
       : null;
   const shoot = Boolean(raw.shoot);
+  const useItem = Boolean(raw.useItem);
   const taunt =
     typeof raw.taunt === 'string'
       ? raw.taunt.replace(/[\r\n\t]+/g, ' ').trim().slice(0, 14)
@@ -259,7 +264,7 @@ export function sanitizeTankAction(raw) {
     }
   }
 
-  return { throttle, turn, turretTurn, aimAngle, shoot, taunt, debugDraw };
+  return { throttle, turn, turretTurn, aimAngle, shoot, useItem, taunt, debugDraw };
 }
 
 function mergeConfig(userConfig) {
@@ -385,10 +390,14 @@ export function buildPublicRules(cfg = DEFAULT_SIM_CONFIG) {
     empRadius: EMP_RADIUS,
     homingTurnRate: HOMING_TURN_RATE,
     ammoBoostTicks: AMMO_BOOST_TICKS,
+    ammoCapBoostTicks: AMMO_CAP_BOOST_TICKS,
+    ammoCapBonus: AMMO_CAP_BONUS,
+    tacticalItemTicks: TACTICAL_ITEM_TICKS,
     cloakTicks: CLOAK_TICKS,
     cloakRevealRadius: CLOAK_REVEAL_RADIUS,
     shockwaveRadius: SHOCKWAVE_RADIUS,
     breacherSpeed: BREACHER_SPEED,
+    breacherBounces: BREACHER_MAX_BOUNCES,
     breacherBlastRadius: BREACHER_BLAST_RADIUS,
     warmupTicks,
     totalTicks,
@@ -637,6 +646,9 @@ export function createBoutSimulation(config, combatants, seed = 1) {
       overdriveTicks: 0,
       cloakTicks: 0,
       ammoBoostTicks: 0,
+      ammoCapBoostTicks: 0,
+      tacticalItem: null,
+      tacticalItemTicks: 0,
       specialWeapon: null,
       laserCharge: null,
       overheated: false,
@@ -649,6 +661,7 @@ export function createBoutSimulation(config, combatants, seed = 1) {
         turretTurn: null,
         aimAngle: null,
         shoot: false,
+        useItem: false,
         taunt: '',
         debugDraw: [],
       },
@@ -705,23 +718,68 @@ export function createBoutSimulation(config, combatants, seed = 1) {
 
   // Dedicated deterministic RNG stream so randomized safe-zone placement never perturbs
   // maze, spawn, or power-up RNG determinism.
+  // Two-stage Sudden Death:
+  //   Stage 1 (0..75%): asymmetric linear shrink into a compact ~1.2-cell duel box anchored on
+  //                     a high-connectivity open maze cell (no wall-split stalemates).
+  //   Stage 2 (75..100%): symmetric linear collapse from the duel box down to 0x0 at the anchor
+  //                       center so matches always resolve decisively instead of timing out.
+  const SD_DUEL_PHASE_FRACTION = 0.75;
   const sdRng = createRng(`${seed}:sudden-death-zone`);
-  const sdMinW = clamp(Math.max(map.cellSize * 1.4, 96), 80, map.width * 0.65);
-  const sdMaxW = clamp(Math.max(sdMinW + 20, map.width * 0.42), sdMinW, map.width * 0.72);
-  const sdMinH = clamp(Math.max(map.cellSize * 1.4, 96), 80, map.height * 0.65);
-  const sdMaxH = clamp(Math.max(sdMinH + 20, map.height * 0.42), sdMinH, map.height * 0.72);
-  const sdTargetW = sdMinW + sdRng.nextFloat() * Math.max(0, sdMaxW - sdMinW);
-  const sdTargetH = sdMinH + sdRng.nextFloat() * Math.max(0, sdMaxH - sdMinH);
-  const sdEdgePad = Math.min(20, map.cellSize * 0.25);
-  const sdMaxX = Math.max(sdEdgePad, map.width - sdTargetW - sdEdgePad);
-  const sdMaxY = Math.max(sdEdgePad, map.height - sdTargetH - sdEdgePad);
-  const sdX = sdEdgePad + sdRng.nextFloat() * Math.max(0, sdMaxX - sdEdgePad);
-  const sdY = sdEdgePad + sdRng.nextFloat() * Math.max(0, sdMaxY - sdEdgePad);
+  const interiorDeg3 = [];
+  const interiorDeg2 = [];
+  const anyDeg2 = [];
+  const allCells = [];
+  const hasInterior = map.cols >= 3 && map.rows >= 3;
+  for (let r = 0; r < map.rows; r++) {
+    for (let c = 0; c < map.cols; c++) {
+      const deg = map.openNeighbors?.[r]?.[c]?.length ?? 0;
+      const isInterior = !hasInterior || (c >= 1 && c <= map.cols - 2 && r >= 1 && r <= map.rows - 2);
+      const cellRef = { c, r };
+      allCells.push(cellRef);
+      if (deg >= 2) {
+        anyDeg2.push(cellRef);
+        if (isInterior) {
+          interiorDeg2.push(cellRef);
+          if (deg >= 3) interiorDeg3.push(cellRef);
+        }
+      }
+    }
+  }
+  const anchorPool =
+    interiorDeg3.length > 0
+      ? interiorDeg3
+      : interiorDeg2.length > 0
+        ? interiorDeg2
+        : anyDeg2.length > 0
+          ? anyDeg2
+          : allCells;
+  const anchorCell = anchorPool[Math.floor(sdRng.nextFloat() * anchorPool.length)] || {
+    c: Math.floor(map.cols / 2),
+    r: Math.floor(map.rows / 2),
+  };
+  const anchorX = (anchorCell.c + 0.5) * map.cellSize;
+  const anchorY = (anchorCell.r + 0.5) * map.cellSize;
+  const sdTargetW = clamp(
+    map.cellSize * (1.05 + sdRng.nextFloat() * 0.3),
+    Math.min(map.width, 64),
+    Math.min(map.width * 0.45, Math.max(96, map.cellSize * 1.45))
+  );
+  const sdTargetH = clamp(
+    map.cellSize * (1.05 + sdRng.nextFloat() * 0.3),
+    Math.min(map.height, 64),
+    Math.min(map.height * 0.45, Math.max(96, map.cellSize * 1.45))
+  );
+  const sdX = clamp(anchorX - sdTargetW * 0.5, 0, Math.max(0, map.width - sdTargetW));
+  const sdY = clamp(anchorY - sdTargetH * 0.5, 0, Math.max(0, map.height - sdTargetH));
   const suddenDeathTarget = {
     x: sdX,
     y: sdY,
     width: sdTargetW,
     height: sdTargetH,
+  };
+  const suddenDeathCollapse = {
+    x: sdX + sdTargetW * 0.5,
+    y: sdY + sdTargetH * 0.5,
   };
 
   function isWarmupActive() {
@@ -1001,7 +1059,7 @@ export function createBoutSimulation(config, combatants, seed = 1) {
     if (!bullet.refundsAmmo) return;
     const owner = tanksById.get(bullet.ownerId);
     if (owner) {
-      owner.ammo = Math.min(cfg.maxAmmo, owner.ammo + 1);
+      owner.ammo = Math.min(owner.maxAmmo, owner.ammo + 1);
     }
   }
 
@@ -1033,6 +1091,8 @@ export function createBoutSimulation(config, combatants, seed = 1) {
   function eliminateTank(victim, killerId, { selfKill, bounces, weapon, cause }, events) {
     if (!victim.alive) return;
     cancelLaserCharge(victim, 'eliminated', events);
+    victim.tacticalItem = null;
+    victim.tacticalItemTicks = 0;
     victim.alive = false;
     victim.vx = 0;
     victim.vy = 0;
@@ -1791,7 +1851,16 @@ export function createBoutSimulation(config, combatants, seed = 1) {
         tank.laserCharge = null;
       }
       tank.overheated = true;
-      tank.lastAction = { throttle: 0, turn: 0, shoot: false, taunt: '', debugDraw: [] };
+      tank.lastAction = {
+        throttle: 0,
+        turn: 0,
+        turretTurn: null,
+        aimAngle: null,
+        shoot: false,
+        useItem: false,
+        taunt: '',
+        debugDraw: [],
+      };
     }
     if (statsByBot[botId]) {
       statsByBot[botId].overheated = true;
@@ -1852,6 +1921,9 @@ export function createBoutSimulation(config, combatants, seed = 1) {
           overdriveTicks: meTank.overdriveTicks,
           cloakTicks: meTank.cloakTicks,
           ammoBoostTicks: meTank.ammoBoostTicks,
+          ammoCapBoostTicks: meTank.ammoCapBoostTicks,
+          tacticalItem: meTank.tacticalItem,
+          tacticalItemTicks: meTank.tacticalItemTicks,
           team: meTank.team,
           color: meTank.color,
           accentColor: meTank.accentColor,
@@ -1895,6 +1967,9 @@ export function createBoutSimulation(config, combatants, seed = 1) {
           overdriveTicks: t.overdriveTicks,
           cloakTicks: t.cloakTicks,
           ammoBoostTicks: t.ammoBoostTicks,
+          ammoCapBoostTicks: t.ammoCapBoostTicks,
+          tacticalItem: t.tacticalItem,
+          tacticalItemTicks: t.tacticalItemTicks,
           team: t.team,
           color: t.color,
         };
@@ -2006,6 +2081,21 @@ export function createBoutSimulation(config, combatants, seed = 1) {
       const hasAmmoBoost = tank.ammoBoostTicks > 0;
       if (hasAmmoBoost) tank.ammoBoostTicks -= 1;
       stepAmmoBoost[i] = hasAmmoBoost ? 1 : 0;
+      if (tank.ammoCapBoostTicks > 0) {
+        tank.ammoCapBoostTicks -= 1;
+        if (tank.ammoCapBoostTicks === 0) {
+          tank.maxAmmo = cfg.maxAmmo;
+          if (tank.ammo > tank.maxAmmo) {
+            tank.ammo = tank.maxAmmo;
+          }
+        }
+      }
+      if (tank.tacticalItemTicks > 0) {
+        tank.tacticalItemTicks -= 1;
+        if (tank.tacticalItemTicks === 0) {
+          tank.tacticalItem = null;
+        }
+      }
       if (tank.cloakTicks > 0) tank.cloakTicks -= 1;
       if (tank.tauntCooldownTicks > 0) tank.tauntCooldownTicks -= 1;
       if (tank.tauntTicks > 0) {
@@ -2023,6 +2113,7 @@ export function createBoutSimulation(config, combatants, seed = 1) {
           turretTurn: null,
           aimAngle: null,
           shoot: false,
+          useItem: false,
           taunt: '',
           debugDraw: [],
         };
@@ -2033,7 +2124,7 @@ export function createBoutSimulation(config, combatants, seed = 1) {
         action = sanitizeTankAction(actionsByBotId[tank.id]);
         tank.lastAction = action;
       } else {
-        action = { ...tank.lastAction, shoot: false };
+        action = { ...tank.lastAction, shoot: false, useItem: false };
       }
 
       if (action.taunt) {
@@ -2130,6 +2221,24 @@ export function createBoutSimulation(config, combatants, seed = 1) {
         botStats.distanceTraveled += disp;
         if (stepAbsThrottle[i] > 0.3 && disp < stepExpectedDisp[i] * 0.15) {
           botStats.wallStuckTicks += 1;
+        }
+      }
+
+      // 2.5 Process active tactical item activation (EMP / SHOCKWAVE — independent of firing & cooldown).
+      for (let i = 0; i < tanks.length; i++) {
+        const tank = tanks[i];
+        if (!tank.alive || tank.overheated || !tank.tacticalItem) continue;
+        const hasCmd =
+          actionsByBotId && Object.prototype.hasOwnProperty.call(actionsByBotId, tank.id);
+        const wantUseItem = hasCmd ? tank.lastAction.useItem : false;
+        if (!wantUseItem) continue;
+        const itemKind = tank.tacticalItem;
+        tank.tacticalItem = null;
+        tank.tacticalItemTicks = 0;
+        if (itemKind === 'EMP') {
+          triggerEmpPulse(tank, events);
+        } else if (itemKind === 'SHOCKWAVE') {
+          triggerShockwavePulse(tank, events);
         }
       }
 
@@ -2378,9 +2487,12 @@ export function createBoutSimulation(config, combatants, seed = 1) {
               tank.specialWeapon = crate.kind;
             } else if (crate.kind === 'OVERDRIVE') {
               tank.overdriveTicks = OVERDRIVE_TICKS;
-            } else if (crate.kind === 'EMP') {
-              triggerEmpPulse(tank, events);
+            } else if (crate.kind === 'EMP' || crate.kind === 'SHOCKWAVE') {
+              tank.tacticalItem = crate.kind;
+              tank.tacticalItemTicks = TACTICAL_ITEM_TICKS;
             } else if (crate.kind === 'AMMO_BOX') {
+              tank.ammoCapBoostTicks = AMMO_CAP_BOOST_TICKS;
+              tank.maxAmmo = cfg.maxAmmo + AMMO_CAP_BONUS;
               tank.ammo = tank.maxAmmo;
               tank.fireCooldown = 0;
               tank.ammoBoostTicks = AMMO_BOOST_TICKS;
@@ -2414,30 +2526,43 @@ export function createBoutSimulation(config, combatants, seed = 1) {
                 x: tank.x,
                 y: tank.y,
               });
-            } else if (crate.kind === 'SHOCKWAVE') {
-              triggerShockwavePulse(tank, events);
             }
             break;
           }
         }
       }
 
-      // 6. Sudden death asymmetrically shrinking electric zone toward a random safe rectangle.
+      // 6. Two-stage Sudden Death electric zone: compact ~1.2-cell duel box by 75%, then zero-collapse by 100%.
       if (tick >= suddenDeathStartTick && suddenDeathTicks > 0) {
         const wasActive = suddenDeathRect.active;
         const progress = clamp((tick - suddenDeathStartTick) / suddenDeathTicks, 0, 1);
-        const left = suddenDeathTarget.x * progress;
-        const top = suddenDeathTarget.y * progress;
-        const targetRight = suddenDeathTarget.x + suddenDeathTarget.width;
-        const targetBottom = suddenDeathTarget.y + suddenDeathTarget.height;
-        const right = map.width + (targetRight - map.width) * progress;
-        const bottom = map.height + (targetBottom - map.height) * progress;
+        let left;
+        let top;
+        let right;
+        let bottom;
+        if (progress <= SD_DUEL_PHASE_FRACTION) {
+          const p1 = progress / SD_DUEL_PHASE_FRACTION;
+          left = suddenDeathTarget.x * p1;
+          top = suddenDeathTarget.y * p1;
+          const targetRight = suddenDeathTarget.x + suddenDeathTarget.width;
+          const targetBottom = suddenDeathTarget.y + suddenDeathTarget.height;
+          right = map.width + (targetRight - map.width) * p1;
+          bottom = map.height + (targetBottom - map.height) * p1;
+        } else {
+          const p2 = clamp((progress - SD_DUEL_PHASE_FRACTION) / (1 - SD_DUEL_PHASE_FRACTION), 0, 1);
+          const duelR = suddenDeathTarget.x + suddenDeathTarget.width;
+          const duelB = suddenDeathTarget.y + suddenDeathTarget.height;
+          left = suddenDeathTarget.x + (suddenDeathCollapse.x - suddenDeathTarget.x) * p2;
+          top = suddenDeathTarget.y + (suddenDeathCollapse.y - suddenDeathTarget.y) * p2;
+          right = duelR + (suddenDeathCollapse.x - duelR) * p2;
+          bottom = duelB + (suddenDeathCollapse.y - duelB) * p2;
+        }
         suddenDeathRect = {
           active: true,
           x: left,
           y: top,
-          width: Math.max(1, right - left),
-          height: Math.max(1, bottom - top),
+          width: Math.max(0, right - left),
+          height: Math.max(0, bottom - top),
         };
         if (!wasActive) {
           recordPublicEvent({
@@ -2605,6 +2730,9 @@ export function createBoutSimulation(config, combatants, seed = 1) {
         overdriveTicks: t.overdriveTicks,
         cloakTicks: t.cloakTicks,
         ammoBoostTicks: t.ammoBoostTicks,
+        ammoCapBoostTicks: t.ammoCapBoostTicks,
+        tacticalItem: t.tacticalItem,
+        tacticalItemTicks: t.tacticalItemTicks,
         team: t.team,
         overheated: t.overheated,
         tauntText: t.tauntText,

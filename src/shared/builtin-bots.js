@@ -774,7 +774,7 @@ const V2_REFERENCE_STRATEGY_CODE = `function onTick(state, memory, utils) {
   }
   rankedEnemies.sort((a, b) => a.effDist - b.effDist);
 
-  // 4. Offensive ballistics: 4-bounce unlimited telegraphed LASER, BREACHER, HOMING, leadShot + findBounceShot.
+  // 4. Offensive ballistics: 3-bounce unlimited telegraphed LASER, 2-bounce BREACHER, HOMING, leadShot + findBounceShot.
   const isLaser = me.specialWeapon === 'LASER';
   const isScatter = me.specialWeapon === 'SCATTER';
   const isHoming = me.specialWeapon === 'HOMING';
@@ -786,7 +786,27 @@ const V2_REFERENCE_STRATEGY_CODE = `function onTick(state, memory, utils) {
       : isHoming
         ? baseSpeed * 0.88
         : baseSpeed;
-  const bounceCap = isLaser ? (rules.laserBounces || 4) : isBreacher ? 1 : Math.min(2, maxRuleBounces);
+  const bounceCap = isLaser
+    ? (rules.laserBounces || 3)
+    : isBreacher
+      ? (rules.breacherBounces || 2)
+      : Math.min(2, maxRuleBounces);
+
+  // Active pocket tactical item (EMP / SHOCKWAVE): trigger via useItem: true without interrupting gunfire!
+  let wantUseItem = false;
+  if (me.tacticalItem === 'EMP' || me.tacticalItem === 'SHOCKWAVE') {
+    const itemRadius = me.tacticalItem === 'EMP' ? (rules.empRadius || 165) : (rules.shockwaveRadius || 155);
+    let nearHostileBullets = 0;
+    for (let i = 0; i < bullets.length; i++) {
+      const b = bullets[i];
+      if (!b.isMine && utils.distance(me, b) <= itemRadius - 8) nearHostileBullets += 1;
+    }
+    const nearEnemy = rankedEnemies.length > 0 && rankedEnemies[0].euclid <= itemRadius - 6;
+    const nearCharging = enemies.some((e) => (e.laserChargeTicks || 0) > 0 && utils.distance(me, e) <= itemRadius);
+    if (nearCharging || nearHostileBullets >= 2 || (me.tacticalItem === 'EMP' && nearEnemy) || ((me.tacticalItemTicks || 0) <= 12 && (nearEnemy || nearHostileBullets >= 1))) {
+      wantUseItem = true;
+    }
+  }
 
   let chosenShot = null;
   let chosenEnemy = rankedEnemies.length > 0 ? rankedEnemies[0].enemy : null;
@@ -798,8 +818,8 @@ const V2_REFERENCE_STRATEGY_CODE = `function onTick(state, memory, utils) {
     rankedEnemies.length > 0
   ) {
     if (isLaser) {
-      // 4-bounce unlimited-range telegraphed refracting beam: lead moving enemies by charge-up delay.
-      const laserLeadSec = (rules.laserChargeTicks || 15) / tps;
+      // 3-bounce unlimited-range telegraphed refracting beam: lead moving enemies by charge-up delay.
+      const laserLeadSec = (rules.laserChargeTicks || 10) / tps;
       for (let i = 0; i < Math.min(3, rankedEnemies.length); i++) {
         const e = rankedEnemies[i].enemy;
         const predPt = {
@@ -813,7 +833,7 @@ const V2_REFERENCE_STRATEGY_CODE = `function onTick(state, memory, utils) {
             bounces: 0,
             path: [{ x: me.x, y: me.y }, targetPt],
             aimPoint: targetPt,
-            interceptTicks: rules.laserChargeTicks || 15,
+            interceptTicks: rules.laserChargeTicks || 10,
           };
           chosenEnemy = e;
           break;
@@ -821,7 +841,7 @@ const V2_REFERENCE_STRATEGY_CODE = `function onTick(state, memory, utils) {
       }
       if (!chosenShot && utils.budgetLeft() > 1.8) {
         const bs = utils.findBounceShot(me, enemies, map, {
-          maxBounces: Math.min(4, bounceCap),
+          maxBounces: Math.min(3, bounceCap),
           maxDist: laserMaxRange,
           avoidSelfHit: true,
         });
@@ -888,7 +908,7 @@ const V2_REFERENCE_STRATEGY_CODE = `function onTick(state, memory, utils) {
     if (isLaser) {
       if (fwdWall < 18) return false;
       const tr = utils.traceRayBounces(me, shot.angle, map, {
-        maxBounces: rules.laserBounces || 4,
+        maxBounces: rules.laserBounces || 3,
         maxDist: laserMaxRange,
       });
       for (let s = 1; s < tr.segments.length; s++) {
@@ -984,14 +1004,14 @@ const V2_REFERENCE_STRATEGY_CODE = `function onTick(state, memory, utils) {
       const clearA = utils.wallDistance(me, perpA, map, 80);
       const clearB = utils.wallDistance(me, perpB, map, 80);
       const jukeAng = clearA >= clearB ? perpA : perpB;
-      return finish(utils.driveAndAim(me, jukeAng, desiredAimAngle, { shoot: readyToShoot, debugDraw }));
+      return finish(utils.driveAndAim(me, jukeAng, desiredAimAngle, { shoot: readyToShoot, useItem: wantUseItem, debugDraw }));
     }
   }
 
   // 5. Macro navigation with continuous independent turret tracking & firing!
   if (memory.unstuckTicks > 0) {
     memory.unstuckTicks -= 1;
-    return finish(utils.driveAndAim(me, memory.unstuckAngle, desiredAimAngle, { shoot: readyToShoot, debugDraw }));
+    return finish(utils.driveAndAim(me, memory.unstuckAngle, desiredAimAngle, { shoot: readyToShoot, useItem: wantUseItem, debugDraw }));
   }
 
   let goal = null;
@@ -1044,7 +1064,7 @@ const V2_REFERENCE_STRATEGY_CODE = `function onTick(state, memory, utils) {
     if (dEnemy < 185 && utils.hasLineOfSight(me, chosenEnemy, map)) {
       const awayAng = Math.atan2(me.y - chosenEnemy.y, me.x - chosenEnemy.x);
       const strafeAng = utils.normalizeAngle(awayAng + (dEnemy > 125 ? Math.PI * 0.35 : 0));
-      return finish(utils.driveAndAim(me, strafeAng, desiredAimAngle, { shoot: readyToShoot, debugDraw }));
+      return finish(utils.driveAndAim(me, strafeAng, desiredAimAngle, { shoot: readyToShoot, useItem: wantUseItem, debugDraw }));
     }
     goal = chosenEnemy;
   }
@@ -1067,18 +1087,18 @@ const V2_REFERENCE_STRATEGY_CODE = `function onTick(state, memory, utils) {
     if (nextDangerous || laserWarningPenalty(stepCheck.x, stepCheck.y) > 0) {
       return finish(
         desiredAimAngle !== null
-          ? utils.aimTurretToward(me, desiredAimAngle, { shoot: readyToShoot, debugDraw })
-          : utils.turnToward(me, wpAng, { shoot: false, debugDraw })
+          ? utils.aimTurretToward(me, desiredAimAngle, { shoot: readyToShoot, useItem: wantUseItem, debugDraw })
+          : utils.turnToward(me, wpAng, { shoot: false, useItem: wantUseItem, debugDraw })
       );
     }
-    return finish(utils.driveAndAim(me, wp, desiredAimAngle, { shoot: readyToShoot, debugDraw }));
+    return finish(utils.driveAndAim(me, wp, desiredAimAngle, { shoot: readyToShoot, useItem: wantUseItem, debugDraw }));
   }
 
   if (desiredAimAngle !== null) {
-    return finish(utils.aimTurretToward(me, desiredAimAngle, { shoot: readyToShoot, debugDraw }));
+    return finish(utils.aimTurretToward(me, desiredAimAngle, { shoot: readyToShoot, useItem: wantUseItem, debugDraw }));
   }
 
-  return finish({ throttle: 0, turn: 0.35, turretTurn: 0.4, shoot: false, debugDraw });
+  return finish({ throttle: 0, turn: 0.35, turretTurn: 0.4, shoot: false, useItem: wantUseItem, debugDraw });
 }`;
 
 /**
@@ -1133,7 +1153,7 @@ export function buildAiPromptText(options = {}) {
     `你现在是一个「电子斗蛐蛐：几何反弹坦克」Bot API v${BOT_API_VERSION} 战车脚本工程师。请为我编写一段纯 JavaScript 决策代码，只定义一个入口函数：`,
     '',
     'function onTick(state, memory, utils) {',
-    '  // 返回 { throttle, turn, turretTurn?, aimAngle?, shoot, taunt?, debugDraw? }',
+    '  // 返回 { throttle, turn, turretTurn?, aimAngle?, shoot, useItem?, taunt?, debugDraw? }',
     '}',
     '',
     '【一、严格运行沙盒规则】',

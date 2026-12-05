@@ -34,7 +34,7 @@ export const MAP_STYLES = Object.freeze([
   Object.freeze({
     id: 'corridors',
     name: '折光长廊',
-    desc: '纵深平行通廊配错峰宽门与防堵挡板，让 4 跳蓄力激光大放异彩',
+    desc: '纵深平行通廊配错峰宽门与防堵挡板，让 3 跳蓄力激光大放异彩',
     defaultTheme: 'obsidian',
   }),
   Object.freeze({

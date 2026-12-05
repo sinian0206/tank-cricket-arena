@@ -1542,6 +1542,9 @@ test('Classic 2D default (classic), zero weather/destructibles/mines, preserved 
   assert.equal(shogunTank?.treadColor, '#a855f7');
   assert.equal(typeof shogunTank?.cloakTicks, 'number');
   assert.equal(typeof shogunTank?.ammoBoostTicks, 'number');
+  assert.equal(typeof shogunTank?.ammoCapBoostTicks, 'number');
+  assert.equal(shogunTank?.tacticalItem, null);
+  assert.equal(typeof shogunTank?.tacticalItemTicks, 'number');
   assert.equal(typeof shogunTank?.laserChargeTicks, 'number');
   assert.equal(shogunTank?.stunTicks, undefined, 'tank snapshot must omit removed stunTicks');
   assert.equal(shogunTank?.surfaceZone, undefined, 'tank snapshot must omit removed surfaceZone');
@@ -1561,14 +1564,18 @@ test('Classic 2D default (classic), zero weather/destructibles/mines, preserved 
   const shogunBullet = liveFrame.bullets.find((b) => b.ownerId === shogunRes.data.id);
   assert.equal(shogunBullet?.bulletColor, '#f43f5e', 'fired bullet must inherit custom bulletColor');
 
-  // Confirm preserved 10-crate pool & 4-bounce unlimited laser rules in simulation constants
+  // Confirm preserved 10-crate pool & 3-bounce 10-tick unlimited laser + 2-bounce breacher + pocket items
   const { CRATE_KINDS, buildPublicRules } = await import('../src/shared/simulation.js');
   assert.equal(CRATE_KINDS.length, 10);
   assert.equal(CRATE_KINDS.includes('MINE'), false);
   const rules = buildPublicRules();
-  assert.equal(rules.laserBounces, 4);
+  assert.equal(rules.laserBounces, 3);
   assert.equal(rules.laserMaxRange, null);
-  assert.equal(rules.laserChargeTicks, 15);
+  assert.equal(rules.laserChargeTicks, 10);
+  assert.equal(rules.breacherBounces, 2);
+  assert.equal(rules.ammoCapBoostTicks, 600);
+  assert.equal(rules.ammoCapBonus, 2);
+  assert.equal(rules.tacticalItemTicks, 600);
 
   await apiJson(srv.url, '/api/control', { method: 'POST', body: { action: 'stop_series' } });
 });

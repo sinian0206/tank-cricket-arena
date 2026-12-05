@@ -76,7 +76,7 @@ const WEAPON_LABELS = {
   NORMAL: '主炮',
   SHIELD: '护盾',
   SCATTER: '散弹',
-  LASER: '四跳蓄力激光',
+  LASER: '三跳蓄力激光',
   HOMING: '追踪导弹',
   OVERDRIVE: '涡轮过载',
   EMP: '电磁冲击',

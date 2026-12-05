@@ -127,7 +127,7 @@ describe('maze generation and spawn selection', () => {
     assert.equal(resolveMapTheme('forest', 'classic'), 'olive');
     assert.equal(resolveMapTheme('monochrome', 'classic'), 'obsidian');
     const corridorsMeta = MAP_STYLES.find((s) => s.id === 'corridors');
-    assert.ok(corridorsMeta.desc.includes('4 跳蓄力激光'));
+    assert.ok(corridorsMeta.desc.includes('3 跳蓄力激光'));
 
     const wallSignatures = new Set();
     for (const styleObj of MAP_STYLES) {

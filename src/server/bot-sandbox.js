@@ -12,6 +12,7 @@ const DEFAULT_SAFE_ACTION = Object.freeze({
   turretTurn: null,
   aimAngle: null,
   shoot: false,
+  useItem: false,
   taunt: '',
   debugDraw: [],
 });

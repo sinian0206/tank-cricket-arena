@@ -200,6 +200,7 @@ function sanitizeAction(raw) {
       turretTurn: null,
       aimAngle: null,
       shoot: false,
+      useItem: false,
       taunt: '',
       debugDraw: [],
     };
@@ -216,6 +217,7 @@ function sanitizeAction(raw) {
       ? normalizeAngle(Number(rawAim))
       : null;
   const shoot = Boolean(raw.shoot);
+  const useItem = Boolean(raw.useItem);
   const taunt = typeof raw.taunt === 'string' ? raw.taunt.slice(0, 14) : '';
   const debugDraw = [];
   if (Array.isArray(raw.debugDraw)) {
@@ -256,7 +258,7 @@ function sanitizeAction(raw) {
       }
     }
   }
-  return { throttle, turn, turretTurn, aimAngle, shoot, taunt, debugDraw };
+  return { throttle, turn, turretTurn, aimAngle, shoot, useItem, taunt, debugDraw };
 }
 
 function buildIsolatedBotEntry(botId, code, compileTimeoutMs) {
@@ -333,6 +335,7 @@ function executeEntryTick(entry, stateJson, tickBudgetMs) {
       turretTurn: action.turretTurn,
       aimAngle: action.aimAngle,
       shoot: action.shoot,
+      useItem: action.useItem,
       taunt: action.taunt,
       debugDraw: action.debugDraw,
       action,
@@ -361,6 +364,7 @@ function executeEntryTick(entry, stateJson, tickBudgetMs) {
       turretTurn: safeAction.turretTurn,
       aimAngle: safeAction.aimAngle,
       shoot: safeAction.shoot,
+      useItem: safeAction.useItem,
       taunt: safeAction.taunt,
       debugDraw: safeAction.debugDraw,
       action: safeAction,
@@ -464,8 +468,8 @@ function buildMockValidationStates() {
     bulletLifetimeTicks: 600,
     selfHitGraceTicks: 8,
     laserSpeedMultiplier: 2.1,
-    laserBounces: 4,
-    laserChargeTicks: 15,
+    laserBounces: 3,
+    laserChargeTicks: 10,
     laserCooldownTicks: 30,
     laserMaxRange: null,
     laserHitRadius: 2,
@@ -475,10 +479,14 @@ function buildMockValidationStates() {
     empRadius: 165,
     homingTurnRate: 2.35,
     ammoBoostTicks: 300,
+    ammoCapBoostTicks: 600,
+    ammoCapBonus: 2,
+    tacticalItemTicks: 600,
     cloakTicks: 270,
     cloakRevealRadius: 115,
     shockwaveRadius: 155,
     breacherSpeed: 440,
+    breacherBounces: 2,
     breacherBlastRadius: 46,
     warmupTicks: 72,
     totalTicks: 4500,
@@ -514,6 +522,9 @@ function buildMockValidationStates() {
       overdriveTicks: 0,
       cloakTicks: 0,
       ammoBoostTicks: 0,
+      ammoCapBoostTicks: 0,
+      tacticalItem: null,
+      tacticalItemTicks: 0,
       team: null,
       color: '#22c55e',
       accentColor: '#bef264',
@@ -539,6 +550,9 @@ function buildMockValidationStates() {
         overdriveTicks: 0,
         cloakTicks: 0,
         ammoBoostTicks: 0,
+        ammoCapBoostTicks: 0,
+        tacticalItem: null,
+        tacticalItemTicks: 0,
         team: null,
         color: '#ef4444',
         cell: { col: 2, row: 2 },

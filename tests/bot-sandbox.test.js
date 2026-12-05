@@ -702,6 +702,7 @@ test('server VM sandbox preserves independent turretTurn and aimAngle across run
           turretTurn: -0.75,
           aimAngle: 1.25,
           shoot: true,
+          useItem: true,
         };
       }
       // Legacy hull-coupled action omits turret fields -> must normalize to null.
@@ -720,8 +721,10 @@ test('server VM sandbox preserves independent turretTurn and aimAngle across run
   assert.equal(res1.ok, true);
   assert.equal(res1.turretTurn, -0.75);
   assert.ok(Math.abs(res1.aimAngle - 1.25) < 1e-6);
+  assert.equal(res1.useItem, true);
   assert.equal(res1.action.turretTurn, -0.75);
   assert.ok(Math.abs(res1.action.aimAngle - 1.25) < 1e-6);
+  assert.equal(res1.action.useItem, true);
 
   const batch = await sandbox.runBatchTicks([
     { botId: 'turret-bot', state: createSampleState({ tick: 4 }) },
@@ -730,6 +733,8 @@ test('server VM sandbox preserves independent turretTurn and aimAngle across run
   assert.equal(batch[0].ok, true);
   assert.equal(batch[0].turretTurn, null);
   assert.equal(batch[0].aimAngle, null);
+  assert.equal(batch[0].useItem, false);
   assert.equal(batch[0].action.turretTurn, null);
   assert.equal(batch[0].action.aimAngle, null);
+  assert.equal(batch[0].action.useItem, false);
 });

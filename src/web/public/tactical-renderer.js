@@ -34,7 +34,7 @@ const TRAIL_CAPACITY = 12;
 const MAX_SPRITE_CACHE = 96;
 const MAX_TEXT_CACHE = 256;
 
-const LASER_PREVIEW_MAX_BOUNCES = 4;
+const LASER_PREVIEW_MAX_BOUNCES = 3;
 const LASER_PREVIEW_MAX_RANGE = Number.POSITIVE_INFINITY;
 
 const DASH_EMPTY = Object.freeze([]);
@@ -485,8 +485,9 @@ export function formatTankDisplayLabel(tank, options = {}) {
   }
   const activeWeapon = tank?.specialWeapon || tank?.weapon;
   const weaponTag = activeWeapon && activeWeapon !== 'NORMAL' ? ` [${activeWeapon}]` : '';
+  const itemTag = tank?.tacticalItem ? ` [+${tank.tacticalItem}]` : '';
   const heatTag = tank?.overheated ? ' 🔥过热' : '';
-  return `${baseName}${weaponTag}${heatTag}`;
+  return `${baseName}${weaponTag}${itemTag}${heatTag}`;
 }
 
 function normalizeSuddenDeathRect(sd, map) {
@@ -2365,7 +2366,8 @@ export function createTacticalRenderer(canvasEl, options = {}) {
         const activeWeapon = tank.specialWeapon || tank.weapon;
         const isOverdrive = Number(tank.overdriveTicks) > 0;
         const isCloaked = Number(tank.cloakTicks) > 0;
-        const isAmmoBoost = Number(tank.ammoBoostTicks) > 0;
+        const isAmmoBoost = Number(tank.ammoBoostTicks) > 0 || Number(tank.ammoCapBoostTicks) > 0;
+        const tacticalItem = tank.tacticalItem || null;
         const isChargingLaser = chargingOwnerIds.has(tank.id);
 
         // 4-bounce optical rangefinder sightline preview along INDEPENDENT turretAngle!
@@ -2453,6 +2455,21 @@ export function createTacticalRenderer(canvasEl, options = {}) {
           safeSetLineDash(ctx, DASH_OD);
           ctx.beginPath();
           ctx.arc(0, 0, radius + 8.0, 0, TWO_PI);
+          ctx.stroke();
+          safeSetLineDash(ctx, DASH_EMPTY);
+          ctx.restore();
+        }
+
+        if (tacticalItem === 'EMP' || tacticalItem === 'SHOCKWAVE') {
+          ctx.save();
+          ctx.translate(tx, ty);
+          ctx.rotate(frameNow * 0.0028);
+          ctx.strokeStyle =
+            tacticalItem === 'EMP' ? 'rgba(31, 110, 117, 0.85)' : 'rgba(53, 92, 125, 0.85)';
+          ctx.lineWidth = 1.65;
+          safeSetLineDash(ctx, DASH_EMP);
+          ctx.beginPath();
+          ctx.arc(0, 0, radius + 9.4, 0, TWO_PI);
           ctx.stroke();
           safeSetLineDash(ctx, DASH_EMPTY);
           ctx.restore();
